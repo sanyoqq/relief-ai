@@ -2,6 +2,9 @@ name: DA3 edge-preserving smoothing test
 on:
   pull_request:
     paths: ['da3/index.html', '.github/workflows/da3-edge-smoothing.yml']
+  push:
+    branches: ['experiment/10.5-edge-smoothing']
+    paths: ['da3/index.html', '.github/workflows/da3-edge-smoothing.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -63,6 +66,10 @@ jobs:
           if(preview.w<2||preview.h<2)throw Error('Missing sculpt preview');
           const edgeTest=await page.evaluate(async()=>{const html=await(await fetch(location.href)).text();const fn=html.slice(html.indexOf('function smoothReliefEdges('),html.indexOf('function separateVolumeDetail('));const smooth=new Function(fn+';return smoothReliefEdges')();const a=Float32Array.from({length:49},(_,i)=>i%7<3?.2:.8);a[3*7+1]=.23;const b=smooth(a,7,7);return b[23]<.21&&b[24]>.79&&b[22]<.23&&b[22]>.2&&b.every(Number.isFinite);});
           if(!edgeTest)throw Error('Edge preservation test failed');
+          await page.locator('#edgeSmooth').uncheck();
+          await page.locator('#volumeAmount').evaluate(e=>{e.value='60';e.dispatchEvent(new Event('change'));});
+          await page.locator('#reset').click();
+          if(!(await page.locator('#edgeSmooth').isChecked()) || await page.locator('#volumeAmount').inputValue()!=='100')throw Error('Reset failed to restore smoothing and volume');
           const neutral=await getMap();
           await page.locator('#volumeAmount').evaluate(e=>{e.value='60';e.dispatchEvent(new Event('change'));});
           const volume=await getMap();
