@@ -32,7 +32,12 @@ jobs:
           assert all(directed[b,a]==n for (a,b),n in directed.items())
           tri=v[f]
           assert np.einsum('ij,ij->i',tri[:,0],np.cross(tri[:,1],tri[:,2])).sum()>0
-          assert np.allclose(np.ptp(v,axis=0),[150,225,11])
+          assert np.allclose(np.ptp(v,axis=0),[150,225,3+8*float(z.max())])
+          assert np.isclose(v[:,2].min(),0) and np.isclose(v[:,2].max(),3+8*float(z.max()))
+          assert 10.9 < v[:,2].max() <= 11
+          flat=np.ones((32,32),dtype=np.float32)
+          fv,ff,fz=mesh(flat,150,150,8,3,128)
+          assert np.allclose(np.ptp(fv,axis=0),[150,150,11])
           assert len(stl(v,f))==84+50*len(f)
           assert png16(z)[24]==16
           print('Closed mesh, oriented triangles, dimensions, STL and PNG16 passed')
