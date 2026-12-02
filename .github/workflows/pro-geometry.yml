@@ -39,6 +39,17 @@ jobs:
           fv,ff,fz=mesh(flat,150,150,8,3,128)
           assert np.allclose(np.ptp(fv,axis=0),[150,150,11])
           assert len(stl(v,f))==84+50*len(f)
+          import io, zipfile
+          from geometry import write_stl
+          lv,lf,lz=mesh(d,150,225,8,3,320)
+          assert len(lf)>65536
+          buf=io.BytesIO()
+          with zipfile.ZipFile(buf,"w",compression=zipfile.ZIP_DEFLATED) as archive:
+              with archive.open("relief.stl","w") as sink:
+                  write_stl(lv,lf,sink)
+          with zipfile.ZipFile(buf) as archive:
+              assert archive.read("relief.stl")==stl(lv,lf)
+          print("Multi-chunk streaming ZIP STL equivalence passed")
           assert png16(z)[24]==16
           field=np.zeros((80,80),dtype=np.float32)
           field[10:70,10:70]=.5
