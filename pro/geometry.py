@@ -36,6 +36,40 @@ def separate_volume_detail(d, volume=1., detail=1., scale=2.):
     out[d<=0]=0
     return out.astype(np.float32)
 
+def foreground_mask(d):
+    """Experimental depth-based background connected to image borders."""
+    from collections import deque
+    d=np.asarray(d,dtype=np.float32)
+    h,w=d.shape
+    low,high=np.percentile(d,[12,92])
+    threshold=low+.23*max(.05,high-low)
+    eligible=d<=threshold
+    visited=np.zeros((h,w),dtype=bool)
+    q=deque()
+    def add(y,x):
+        if eligible[y,x] and not visited[y,x]:
+            visited[y,x]=True
+            q.append((y,x))
+    for x in range(w):
+        add(0,x);add(h-1,x)
+    for y in range(h):
+        add(y,0);add(y,w-1)
+    while q:
+        y,x=q.popleft()
+        if y>0:add(y-1,x)
+        if y+1<h:add(y+1,x)
+        if x>0:add(y,x-1)
+        if x+1<w:add(y,x+1)
+    mask=(~visited).astype(np.float32)
+    # Feather only inside the retained foreground; never restore cleared pixels.
+    r=max(1,round(min(h,w)*.006))
+    from PIL import ImageFilter
+    soft=np.asarray(Image.fromarray((mask*255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(r)),dtype=np.float32)/255
+    return mask*soft*soft*(3-2*soft)
+
+def apply_background(d, mask, strength):
+    return np.asarray(d,dtype=np.float32)*(1-strength+strength*mask)
+
 def png16(d):
     out=io.BytesIO()
     Image.fromarray(np.rint(np.clip(d,0,1)*65535).astype(np.uint16)).save(out,format="PNG")
