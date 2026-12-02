@@ -1,0 +1,46 @@
+name: Pro U2-Net CPU inference
+on:
+  pull_request:
+    paths: ['pro/**','.github/workflows/pro-u2net.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  segmentation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r pro/requirements.txt onnxruntime==1.22.0
+      - name: Fetch public U2-Net small model
+        run: curl --fail --location --retry 3 https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx -o /tmp/u2netp.onnx
+      - name: Check real model on synthetic image
+        working-directory: pro
+        run: |
+          python - <<'PY'
+          import numpy as np
+          import onnxruntime as ort
+          from PIL import Image, ImageDraw
+          from segmentation import saliency_mask
+          from geometry import apply_background
+          im=Image.new('RGB',(240,320),'#dddddd')
+          draw=ImageDraw.Draw(im)
+          draw.ellipse((45,70,195,250),fill='#24384c')
+          session=ort.InferenceSession('/tmp/u2netp.onnx',providers=['CPUExecutionProvider'])
+          mask=saliency_mask(im,session,(160,120))
+          assert mask.shape==(160,120)
+          assert np.isfinite(mask).all() and mask.min()>=0 and mask.max()<=1
+          center=float(mask[65:95,45:75].mean())
+          border=float(np.concatenate([mask[:10].ravel(),mask[-10:].ravel(),mask[:,:10].ravel(),mask[:,-10:].ravel()]).mean())
+          print('U2-Net CPU center:',center,'border:',border)
+          assert center>border+.15, 'Synthetic foreground not separated'
+          d=np.full(mask.shape,.7,dtype=np.float32)
+          removed=apply_background(d,mask,1)
+          assert np.allclose(apply_background(d,mask,0),d)
+          assert np.isfinite(removed).all() and removed.mean()<d.mean()
+          PY
