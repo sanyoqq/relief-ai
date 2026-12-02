@@ -103,12 +103,13 @@ def generate(file:UploadFile=File(...),width:float=Form(150,ge=10,le=1000),relie
         mask=None
         if background_mode=='remove':
             mask=saliency_mask(image,segmentation_model(),raw.shape) if background_method=='neural' else foreground_mask(raw)
-        if foreground_range=='subject' and mask is not None:
+        if foreground_range=='subject' and mask is not None and background>0:
             subject=raw[mask>=.85]
             if subject.size>=32:
                 lo,hi=np.percentile(subject,[1,99])
                 if hi-lo>=.05:
-                    raw=np.clip((raw-lo)/(hi-lo),0,1).astype(np.float32)
+                    subject_depth=np.clip((raw-lo)/(hi-lo),0,1).astype(np.float32)
+                    raw=raw+(subject_depth-raw)*(background/100)
         d=separate_volume_detail(raw,volume/100,detail/100,detail_scale)
         if mask is not None:
             d=apply_background(d,mask,background/100)
