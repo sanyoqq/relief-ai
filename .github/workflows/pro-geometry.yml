@@ -21,7 +21,7 @@ jobs:
         run: |
           python - <<'PY'
           import numpy as np
-          from geometry import mesh,stl,png16
+          from geometry import mesh,stl,png16,separate_volume_detail
           from collections import Counter
           from app import app
           d=np.linspace(0,1,160*240,dtype=np.float32).reshape(240,160)
@@ -40,5 +40,17 @@ jobs:
           assert np.allclose(np.ptp(fv,axis=0),[150,150,11])
           assert len(stl(v,f))==84+50*len(f)
           assert png16(z)[24]==16
+          field=np.zeros((80,80),dtype=np.float32)
+          field[10:70,10:70]=.5
+          field[40,40]=.6
+          assert np.array_equal(separate_volume_detail(field),field)
+          vol=separate_volume_detail(field,.6,1)
+          detail=separate_volume_detail(field,1,2)
+          assert np.isclose(vol[25,25],.3)
+          assert np.isclose(detail[25,25],.5)
+          assert detail[40,40]>.6
+          assert np.all(vol[field==0]==0) and np.all(detail[field==0]==0)
+          assert np.isfinite(detail).all() and detail.min()>=0 and detail.max()<=1
+          print('Volume/detail neutral, flat area, local peak and background tests passed')
           print('Closed mesh, oriented triangles, dimensions, STL and PNG16 passed')
           PY
