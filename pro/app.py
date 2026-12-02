@@ -6,7 +6,7 @@ from typing import Literal
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from fastapi.responses import Response, HTMLResponse
 from pathlib import Path
-from geometry import normalize, mesh, stl, png16, separate_volume_detail
+from geometry import normalize, mesh, stl, png16, separate_volume_detail, foreground_mask, apply_background
 
 app=FastAPI(title="Relief AI Pro")
 Image.MAX_IMAGE_PIXELS=24_000_000
@@ -64,7 +64,7 @@ def health():
     return {"device_requested":os.getenv("RELIEF_DEVICE","cpu"),"model_loaded":session is not None}
 
 @app.post("/api/relief")
-def generate(file:UploadFile=File(...),width:float=Form(150,ge=10,le=1000),relief:float=Form(8,gt=0,le=50),base:float=Form(3,gt=0,le=50),resolution:int=Form(768,ge=128,le=1536),preparation:Literal['original','clay']=Form('original'),volume:float=Form(100,ge=0,le=200),detail:float=Form(100,ge=0,le=250),detail_scale:float=Form(2,ge=1,le=6)):
+def generate(file:UploadFile=File(...),width:float=Form(150,ge=10,le=1000),relief:float=Form(8,gt=0,le=50),base:float=Form(3,gt=0,le=50),resolution:int=Form(768,ge=128,le=1536),preparation:Literal['original','clay']=Form('original'),volume:float=Form(100,ge=0,le=200),detail:float=Form(100,ge=0,le=250),detail_scale:float=Form(2,ge=1,le=6),background:float=Form(0,ge=0,le=100)):
     if not lock.acquire(blocking=False): raise HTTPException(503,"Processor busy")
     try:
         data=file.file.read(25*1024*1024+1)
@@ -77,12 +77,18 @@ def generate(file:UploadFile=File(...),width:float=Form(150,ge=10,le=1000),relie
         height=width*image.height/image.width
         if not 10<=height<=2000: raise HTTPException(422,"Height outside supported range")
         prepared=prepare_photo(image,preparation)
-        d=separate_volume_detail(depth(prepared),volume/100,detail/100,detail_scale)
+        raw=depth(prepared)
+        mask=foreground_mask(raw) if background>0 else None
+        d=separate_volume_detail(raw,volume/100,detail/100,detail_scale)
+        if mask is not None:
+            d=apply_background(d,mask,background/100)
         v,f,z=mesh(d,width,height,relief,base,resolution)
         out=io.BytesIO()
         with zipfile.ZipFile(out,"w",compression=zipfile.ZIP_DEFLATED) as archive:
             archive.writestr("relief.stl",stl(v,f))
             archive.writestr("depth-16bit.png",png16(z))
+            if mask is not None:
+                archive.writestr("foreground-mask.png",png16(mask))
             if preparation != "original":
                 preview=io.BytesIO();prepared.save(preview,format="PNG")
                 archive.writestr("prepared-photo.png",preview.getvalue())
