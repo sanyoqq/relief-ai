@@ -1,0 +1,52 @@
+name: 10.8 mobile preview
+on:
+  push:
+    branches: [experiment/10.8-iphone-preview]
+  pull_request:
+    paths: ['da3/10.8/**', '.github/workflows/iphone-preview.yml']
+permissions:
+  contents: read
+jobs:
+  webkit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save playwright@1.51.1
+      - run: npx playwright install --with-deps webkit
+      - run: |
+          python3 -m http.server 8765 > /tmp/preview-server.log 2>&1 &
+          node --input-type=module <<'JS'
+          import {webkit, devices} from 'playwright';
+          import assert from 'node:assert/strict';
+          const browser = await webkit.launch();
+          try {
+            const context = await browser.newContext({...devices['iPhone 13'], acceptDownloads:true});
+            const page = await context.newPage();
+            await page.goto('http://127.0.0.1:8765/da3/10.8/', {waitUntil:'domcontentloaded'});
+            await page.locator('#view canvas').waitFor({timeout:60000});
+            const png = await page.evaluate(() => {
+              const c=document.createElement('canvas'); c.width=c.height=64;
+              const x=c.getContext('2d'); const g=x.createLinearGradient(0,0,64,64);
+              g.addColorStop(0,'black'); g.addColorStop(1,'white');
+              x.fillStyle=g; x.fillRect(0,0,64,64);
+              return c.toDataURL().split(',')[1];
+            });
+            await page.locator('#file').setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+            await page.waitForFunction(()=>!document.querySelector('#gray').disabled);
+            await page.locator('#gray').click();
+            await page.waitForFunction(()=>!document.querySelector('#save').disabled);
+            await page.locator('#iso').click();
+            const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#save').click()]);
+            const chunks=[]; for await(const chunk of await download.createReadStream()) chunks.push(chunk);
+            const stl=Buffer.concat(chunks);
+            assert.ok(stl.length>84);
+            const count=stl.readUInt32LE(80);
+            assert.ok(count>0);
+            assert.equal(stl.length,84+50*count);
+            console.log('Synthetic grayscale upload, WebGL preview and binary STL:',count,'triangles. AI inference and physical iPhone not tested.');
+          } finally {await browser.close();}
+          JS
