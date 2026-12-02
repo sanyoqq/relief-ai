@@ -94,10 +94,17 @@ def mesh(d,width,height,relief,base,resolution):
     return vertices,faces,z
 
 def stl(v,f):
-    tri=v[f]
-    n=np.cross(tri[:,1]-tri[:,0],tri[:,2]-tri[:,0])
-    length=np.linalg.norm(n,axis=1)
-    if (length==0).any(): raise ValueError("Degenerate triangles")
-    rec=np.zeros(len(f),dtype=[("normal","<f4",(3,)),("vertices","<f4",(3,3)),("attribute","<u2")])
-    rec["normal"]=n/length[:,None];rec["vertices"]=tri
-    return b"Relief AI Pro".ljust(80,b" ")+struct.pack("<I",len(f))+rec.tobytes()
+    # Bound temporary triangle/normal arrays for high-resolution CNC exports.
+    out=io.BytesIO()
+    out.write(b"Relief AI Pro".ljust(80,b" ")+struct.pack("<I",len(f)))
+    dtype=[("normal","<f4",(3,)),("vertices","<f4",(3,3)),("attribute","<u2")]
+    for offset in range(0,len(f),65536):
+        tri=v[f[offset:offset+65536]]
+        n=np.cross(tri[:,1]-tri[:,0],tri[:,2]-tri[:,0])
+        length=np.linalg.norm(n,axis=1)
+        if (length==0).any() or not np.isfinite(length).all():
+            raise ValueError("Degenerate or nonfinite triangles")
+        rec=np.zeros(len(tri),dtype=dtype)
+        rec["normal"]=n/length[:,None];rec["vertices"]=tri
+        out.write(rec.tobytes())
+    return out.getvalue()
