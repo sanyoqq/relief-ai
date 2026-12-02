@@ -17,6 +17,28 @@ jobs:
         with:
           python-version: '3.11'
       - run: pip install -r pro/requirements.txt onnxruntime==1.22.0
+      - name: Test browser background controls
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+          node - <<'JS'
+          const {chromium}=require('playwright');
+          (async()=>{
+            const browser=await chromium.launch({headless:true});
+            try {
+              const page=await browser.newPage();
+              await page.goto('file://'+process.cwd()+'/pro/index.html');
+              const method=page.locator('[name=background_method]');
+              if(!await method.isDisabled()) throw Error('Keep must disable segmentation');
+              await page.locator('[name=background_mode]').selectOption('remove');
+              await method.selectOption('neural');
+              const data=await page.evaluate(()=>Object.fromEntries(new FormData(document.querySelector('form'))));
+              if(data.background_method!=='neural') throw Error('Neural selection not submitted');
+              await page.locator('[name=background_mode]').selectOption('keep');
+              if(!await method.isDisabled()) throw Error('Keep must disable segmentation again');
+            } finally {await browser.close();}
+          })().catch(e=>{console.error(e);process.exit(1)});
+          JS
       - name: Fetch public U2-Net small model
         run: curl --fail --location --retry 3 https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx -o /tmp/u2netp.onnx
       - name: Check real model on synthetic image
