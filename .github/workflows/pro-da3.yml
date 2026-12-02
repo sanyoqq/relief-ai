@@ -90,5 +90,17 @@ jobs:
           invalid=c.post('/api/relief',files={'file':('synthetic.png',raw.getvalue(),'image/png')},data={'background_mode':'invalid'})
           assert invalid.status_code==422
           print('Background keep/remove, 0/50/100 strength and invalid mode passed; mean reduction:',float(np.mean(kept-removed))/65535)
+          from app import depth
+          from PIL import ImageOps
+          a=depth(im,mirrored=True)
+          b=depth(ImageOps.mirror(im),mirrored=True)[:,::-1]
+          assert np.allclose(a,b,atol=1e-6),'Mirror ensemble not equivariant'
+          ensemble=c.post('/api/relief',files={'file':('synthetic.png',raw.getvalue(),'image/png')},data={'resolution':128,'depth_ensemble':'mirror'})
+          assert ensemble.status_code==200,ensemble.text[:1000]
+          with zipfile.ZipFile(io.BytesIO(ensemble.content)) as archive:
+              p=archive.read('depth-16bit.png')
+              e=np.asarray(Image.open(io.BytesIO(p)))
+              assert p[24]==16 and e.shape==d.shape and np.ptp(e.astype(np.int32))>1000
+              print('Mirror ensemble depth delta:',float(np.mean(np.abs(e.astype(np.float32)-d.astype(np.float32)))/65535))
           assert c.get('/api/health').json()['model_loaded']
           PY
