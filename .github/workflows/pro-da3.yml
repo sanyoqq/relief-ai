@@ -67,5 +67,28 @@ jobs:
               delta=float(np.mean(np.abs(new.astype(np.float32)-d.astype(np.float32)))/65535)
               assert delta>0,'Preparation did not affect depth'
               print('Clay vs original normalized depth MAE:',delta)
+          def background_case(mode,strength):
+              response=c.post('/api/relief',files={'file':('synthetic.png',raw.getvalue(),'image/png')},data={'width':150,'resolution':128,'background_mode':mode,'background':strength})
+              assert response.status_code==200,response.text[:1000]
+              with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+                  field=np.asarray(Image.open(io.BytesIO(archive.read('depth-16bit.png')))).astype(np.int32)
+                  mask=np.asarray(Image.open(io.BytesIO(archive.read('foreground-mask.png')))) if 'foreground-mask.png' in archive.namelist() else None
+                  binary=archive.read('relief.stl')
+                  assert len(binary)==84+50*struct.unpack_from('<I',binary,80)[0]
+                  return field,mask
+          kept,mask=background_case('keep',100)
+          assert mask is None and np.array_equal(kept,d),'Keep mode changed baseline'
+          bypass,mask=background_case('remove',0)
+          assert mask is not None and np.array_equal(bypass,kept),'Zero strength changed depth'
+          removed,mask=background_case('remove',100)
+          assert mask is not None and np.count_nonzero(mask==0)>0
+          assert np.all(removed<=kept+1)
+          assert removed.sum()<kept.sum(),'Removal did not lower background'
+          assert removed.max()>1000,'Foreground vanished'
+          partial,_=background_case('remove',50)
+          assert np.all(partial>=removed-1) and np.all(partial<=kept+1)
+          invalid=c.post('/api/relief',files={'file':('synthetic.png',raw.getvalue(),'image/png')},data={'background_mode':'invalid'})
+          assert invalid.status_code==422
+          print('Background keep/remove, 0/50/100 strength and invalid mode passed; mean reduction:',float(np.mean(kept-removed))/65535)
           assert c.get('/api/health').json()['model_loaded']
           PY
