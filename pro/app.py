@@ -1,7 +1,8 @@
 """Local-only API; model must be supplied explicitly, no automatic network uploads."""
 import os, io, threading, zipfile
 import numpy as np
-from PIL import Image, ImageOps
+from PIL import Image, ImageOps, ImageFilter
+from typing import Literal
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from fastapi.responses import Response, HTMLResponse
 from pathlib import Path
@@ -22,6 +23,21 @@ def model():
         session=ort.InferenceSession(os.environ["RELIEF_MODEL"],providers=[provider])
         if session.get_providers()[0]!=provider: raise RuntimeError("Requested provider not active")
     return session
+
+def prepare_photo(image, mode):
+    """Bounded local tonal preparation, not generative reconstruction."""
+    if mode == "original":
+        return image
+    w,h=image.size
+    scale=min(1.,1024/max(w,h))
+    im=image.resize((max(1,round(w*scale)),max(1,round(h*scale))),Image.Resampling.LANCZOS)
+    lum=ImageOps.grayscale(im)
+    r=max(1.,min(im.size)*.025)
+    l=np.asarray(lum,dtype=np.float32)/255
+    broad=np.asarray(lum.filter(ImageFilter.GaussianBlur(r)),dtype=np.float32)/255
+    fine=np.asarray(lum.filter(ImageFilter.GaussianBlur(max(.5,r*.18))),dtype=np.float32)/255
+    clay=np.clip(.65+.38*(broad-.5)+.78*(fine-broad)+.65*(l-fine),0,1)
+    return Image.fromarray(np.rint(clay*255).astype(np.uint8)).convert("RGB")
 
 def depth(image):
     s=model()
@@ -48,7 +64,7 @@ def health():
     return {"device_requested":os.getenv("RELIEF_DEVICE","cpu"),"model_loaded":session is not None}
 
 @app.post("/api/relief")
-def generate(file:UploadFile=File(...),width:float=Form(150,ge=10,le=1000),relief:float=Form(8,gt=0,le=50),base:float=Form(3,gt=0,le=50),resolution:int=Form(768,ge=128,le=1536)):
+def generate(file:UploadFile=File(...),width:float=Form(150,ge=10,le=1000),relief:float=Form(8,gt=0,le=50),base:float=Form(3,gt=0,le=50),resolution:int=Form(768,ge=128,le=1536),preparation:Literal['original','clay']=Form('original')):
     if not lock.acquire(blocking=False): raise HTTPException(503,"Processor busy")
     try:
         data=file.file.read(25*1024*1024+1)
@@ -60,11 +76,15 @@ def generate(file:UploadFile=File(...),width:float=Form(150,ge=10,le=1000),relie
         except Exception: raise HTTPException(400,"Invalid image")
         height=width*image.height/image.width
         if not 10<=height<=2000: raise HTTPException(422,"Height outside supported range")
-        d=depth(image);v,f,z=mesh(d,width,height,relief,base,resolution)
+        prepared=prepare_photo(image,preparation)
+        d=depth(prepared);v,f,z=mesh(d,width,height,relief,base,resolution)
         out=io.BytesIO()
         with zipfile.ZipFile(out,"w",compression=zipfile.ZIP_DEFLATED) as archive:
             archive.writestr("relief.stl",stl(v,f))
             archive.writestr("depth-16bit.png",png16(z))
+            if preparation != "original":
+                preview=io.BytesIO();prepared.save(preview,format="PNG")
+                archive.writestr("prepared-photo.png",preview.getvalue())
         return Response(out.getvalue(),media_type="application/zip",headers={"Content-Disposition":"attachment; filename=relief-pro.zip"})
     except HTTPException: raise
     except Exception as exc:
