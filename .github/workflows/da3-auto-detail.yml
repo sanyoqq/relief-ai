@@ -1,0 +1,153 @@
+name: DA3 auto detail test
+on:
+  pull_request:
+    paths: ['da3/index.html', '.github/workflows/da3-auto-detail.yml']
+  push:
+    branches: ['experiment/10.9-auto-detail']
+    paths: ['da3/index.html', '.github/workflows/da3-auto-detail.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  da3:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --no-package-lock playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - name: Validate JS and run actual inference
+        run: |
+          python -m http.server 8765 --bind 127.0.0.1 >/tmp/relief-http.log 2>&1 &
+          cat > smoke.mjs <<'JS'
+          import { chromium } from 'playwright';
+          import { readFileSync, writeFileSync } from 'node:fs';
+          import { execFileSync } from 'node:child_process';
+          const html=readFileSync('da3/index.html','utf8');
+          const module=html.match(/<script type="module">([\s\S]*?)<\/script>/)[1];
+          writeFileSync('app-check.mjs',module);
+          execFileSync('node',['--check','app-check.mjs'],{stdio:'inherit'});
+          const worker=JSON.parse(html.match(/const WORKER_SOURCE=("(?:\\.|[^"\\])*");/)[1]);
+          writeFileSync('worker-check.mjs',worker);
+          execFileSync('node',['--check','worker-check.mjs'],{stdio:'inherit'});
+          const browser=await chromium.launch({args:['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+          try {
+            const page=await browser.newPage({acceptDownloads:true});
+            page.on('pageerror',e=>console.log('Page error:',e.message));
+            await page.goto('http://127.0.0.1:8765/da3/',{waitUntil:'domcontentloaded'});
+            await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('Выберите фотографию'),{},{timeout:120000});
+            const b64=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=240;c.height=320;const ctx=c.getContext('2d');ctx.fillStyle='#777';ctx.fillRect(0,0,240,320);const g=ctx.createRadialGradient(100,120,0,120,160,100);g.addColorStop(0,'white');g.addColorStop(1,'#222');ctx.fillStyle=g;ctx.beginPath();ctx.ellipse(120,160,85,110,0,0,Math.PI*2);ctx.fill();return c.toDataURL('image/png').split(',')[1]});
+            await page.locator('#file').setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:Buffer.from(b64,'base64')});
+            await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('Фото загружено'));
+            await page.locator('#autoFace').uncheck();
+            await page.locator('#modelChoice').selectOption('da3');
+            await page.locator('#ai').click();
+            await page.waitForFunction(()=>/AI-барельеф готов|Ошибка AI/.test(document.querySelector('#status').textContent),{},{timeout:720000});
+            const status=await page.locator('#status').innerText();console.log(status);
+            if(!status.includes('AI-барельеф готов: da3'))throw Error(status);
+            const getMap=async()=>{const p=page.waitForEvent('download');await page.locator('#map').click();const d=await p;return readFileSync(await d.path());};
+          const assertBackground=await page.evaluate(async()=>{const html=await(await fetch(location.href)).text();const fn=html.slice(html.indexOf('function protectBackground('),html.indexOf('// Separate macro shape'));const protect=new Function(fn+';return protectBackground')();const a=Float32Array.from([.4,.8,.2,.9]),mask=Float32Array.from([0,1,.1,.5]);const full=protect(a,mask,1),off=protect(a,mask,0);return full[0]===0&&Math.abs(full[1]-.8)<1e-6&&Math.abs(full[2]-.1)<1e-6&&Math.abs(full[3]-.5)<1e-6&&off.every((v,i)=>v===a[i]);});
+          if(!assertBackground)throw Error('Background protection invariant failed');
+          await page.locator('#protectBg').uncheck();
+          await page.locator('#protectBg').check();
+          const originalInput=await page.locator('#preparedPhoto').evaluate(c=>c.toDataURL());
+          await page.locator('#photoPrep').selectOption('clay');
+          const clayInput=await page.locator('#preparedPhoto').evaluate(c=>c.toDataURL());
+          if(originalInput===clayInput)throw Error('Preprocessing did not change input');
+          await page.locator('#ai').click();
+          await page.waitForFunction(()=>/AI-барельеф готов|Ошибка AI/.test(document.querySelector('#status').textContent),{},{timeout:720000});
+          if(!(await page.locator('#status').innerText()).includes('AI-барельеф готов: da3'))throw Error('Clay DA3 failed');
+          const preview=await page.locator('#sculptPreview').evaluate(c=>({w:c.width,h:c.height}));
+          if(preview.w<2||preview.h<2)throw Error('Missing sculpt preview');
+          const textureTest=await page.evaluate(async()=>{
+            const html=await(await fetch(location.href)).text();
+            const extract=(a,b)=>html.slice(html.indexOf(a),html.indexOf(b,html.indexOf(a)));
+            const controls={invert:{checked:false},detailBoost:{value:100},texture:{value:0},skin:{value:35}};
+            const scene=new Function('$',extract('function clamp(','\n')+extract('function blur(','function maxFilter(')+extract('function sceneRelief(','function toneRelief(')+';return sceneRelief')(id=>controls[id]);
+            const z=Float32Array.from({length:256},(_,i)=>.3+.4*(i%16)/15);
+            const plain=new Float32Array(256).fill(.5), pattern=Float32Array.from({length:256},(_,i)=>((i%16+Math.floor(i/16))%2));
+            const a=scene(z,16,16,plain),b=scene(z,16,16,pattern);
+            if(!a.every((v,i)=>v===b[i]&&Number.isFinite(v)))return false;
+            controls.texture.value=100;
+            const c=scene(z,16,16,pattern);
+            return c.some((v,i)=>Math.abs(v-a[i])>1e-5);
+          });
+          if(!textureTest)throw Error('Clean depth texture isolation failed');
+          if(await page.locator('#texture').inputValue()!=='0')throw Error('Texture default must be zero');
+          await page.locator('#texture').evaluate(e=>{e.value='100';e.dispatchEvent(new Event('change'));});
+          await page.locator('#reset').click();
+          if(await page.locator('#texture').inputValue()!=='0')throw Error('Reset failed to disable texture');
+          const cropTest=await page.evaluate(async()=>{
+            const html=await(await fetch(location.href)).text();
+            const extract=(a,b)=>{const i=html.indexOf(a);if(i<0)throw Error(a);const j=html.indexOf(b,i);if(j<0)throw Error(b);return html.slice(i,j);};
+            const merge=new Function(extract('function clamp(','\n')+extract('function blur(','function maxFilter(')+extract('function sampleField(','function mergeObjectCrop(')+extract('function mergeObjectCrop(','function mergeLocal(')+';return mergeObjectCrop')();
+            const w=41,h=41,a=new Float32Array(w*h).fill(.5),box={x:.25,y:.25,w:.5,h:.5};
+            const local={box,w,h,data:Float32Array.from(a,(_,i)=>{const x=i%w-20,y=Math.floor(i/w)-20;return .2+.7*Math.exp(-(x*x+y*y)/16);})};
+            const out=merge(a,w,h,local,1,1),inv=merge(a,w,h,local,1,-1);
+            if(!(out[20*w+20]>.51&&inv[20*w+20]<.49))return false;
+            if(!merge(a,w,h,local,0,1).every((v,i)=>v===a[i]))return false;
+            if(!merge(a,w,h,{...local,data:new Float32Array(w*h).fill(.4)},1,1).every(v=>Math.abs(v-.5)<1e-6))return false;
+            for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+              const i=y*w+x;
+              if(!Number.isFinite(out[i])||Math.abs(out[i]-.5)>.080001)return false;
+              if((x<=10||x>=30||y<=10||y>=30)&&out[i]!==a[i])return false;
+            }
+            return true;
+          });
+          if(!cropTest)throw Error('Object crop isolation, bounds or detail invariant failed');
+          await page.locator('#cropType').selectOption('object');
+          await page.locator('#roiView').scrollIntoViewIfNeeded();
+          const roi=await page.locator('#roiView').boundingBox();
+          if(!roi)throw Error('Missing ROI canvas');
+          await page.mouse.move(roi.x+roi.width*.2,roi.y+roi.height*.2);
+          await page.mouse.down();
+          await page.mouse.move(roi.x+roi.width*.8,roi.y+roi.height*.8,{steps:5});
+          await page.mouse.up();
+          await page.locator('#ai').click();
+          await page.waitForFunction(()=>/AI-барельеф готов|Ошибка AI/.test(document.querySelector('#status').textContent),{},{timeout:720000});
+          const cropStatus=await page.locator('#status').innerText();
+          if(!cropStatus.includes('AI-барельеф готов: da3')||!cropStatus.includes('ручное выделение')||cropStatus.includes('локальный AI не выполнен'))throw Error(cropStatus);
+          await page.locator('#clearROI').click();
+          await page.locator('#cropType').selectOption('human');
+          const autoTest=await page.evaluate(async()=>{
+            const html=await(await fetch(location.href)).text();
+            const extract=(a,b)=>{const i=html.indexOf(a),j=html.indexOf(b,i);if(i<0||j<0)throw Error(a);return html.slice(i,j);};
+            const select=new Function(extract('function clamp(','\n')+extract('function quantile(','function blur(')+extract('function blur(','function maxFilter(')+extract('function chooseDetailROI(','function autoDetailFromResult(')+';return chooseDetailROI')();
+            const w=80,h=80,flat=new Float32Array(w*h).fill(.5);
+            if(select(flat,w,h)!==null)return false;
+            const z=Float32Array.from(flat,(_,i)=>{const x=i%w-55,y=Math.floor(i/w)-55;return .1+.8*Math.exp(-(x*x+y*y)/100);});
+            const b=select(z,w,h);
+            return !!b&&b.x>=0&&b.y>=0&&b.x+b.w<=1.00001&&b.y+b.h<=1.00001&&b.x<55/80&&b.x+b.w>55/80&&b.y<55/80&&b.y+b.h>55/80;
+          });
+          if(!autoTest)throw Error('Automatic detail ROI invariant failed');
+          await page.locator('#cropType').selectOption('autoObject');
+          await page.locator('#ai').click();
+          await page.waitForFunction(()=>/AI-барельеф готов|Ошибка AI/.test(document.querySelector('#status').textContent),{},{timeout:720000});
+          const autoStatus=await page.locator('#status').innerText();
+          if(!autoStatus.includes('AI-барельеф готов: da3')||!autoStatus.includes('автоучасток глубины')||autoStatus.includes('локальный AI не выполнен'))throw Error(autoStatus);
+          await page.locator('#clearROI').click();
+          await page.locator('#cropType').selectOption('human');
+          const neutral=await getMap();
+          await page.locator('#volumeAmount').evaluate(e=>{e.value='60';e.dispatchEvent(new Event('change'));});
+          const volume=await getMap();
+          if(neutral.equals(volume))throw Error('Volume adjustment did not alter geometry');
+          await page.locator('#volumeAmount').evaluate(e=>{e.value='100';e.dispatchEvent(new Event('change'));});
+          await page.locator('#detailAmount').evaluate(e=>{e.value='200';e.dispatchEvent(new Event('change'));});
+          const detail=await getMap();
+          if(neutral.equals(detail))throw Error('Detail adjustment did not alter geometry');
+          await page.locator('#detailAmount').evaluate(e=>{e.value='100';e.dispatchEvent(new Event('change'));});
+          if(!neutral.equals(await getMap()))throw Error('Neutral settings do not restore baseline');
+          for(const [id,path] of [['map','synthetic-depth.png'],['save','synthetic.stl']]){
+              const pending=page.waitForEvent('download');await page.locator('#'+id).click();await (await pending).saveAs(path);
+            }
+            const png=readFileSync('synthetic-depth.png');if(png[24]!==16)throw Error('Not 16-bit depth PNG');
+            const stl=readFileSync('synthetic.stl');const faces=stl.readUInt32LE(80);if(faces<100||stl.length!==84+50*faces)throw Error('Invalid STL');
+            console.log('DA3 inference and exports passed; faces:',faces);
+          } finally {await browser.close();}
+          JS
+          node smoke.mjs
