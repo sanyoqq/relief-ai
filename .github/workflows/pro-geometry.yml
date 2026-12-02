@@ -21,7 +21,7 @@ jobs:
         run: |
           python - <<'PY'
           import numpy as np
-          from geometry import mesh,stl,png16,separate_volume_detail
+          from geometry import mesh,stl,png16,separate_volume_detail,foreground_mask,apply_background
           from collections import Counter
           from app import app
           d=np.linspace(0,1,160*240,dtype=np.float32).reshape(240,160)
@@ -52,5 +52,17 @@ jobs:
           assert np.all(vol[field==0]==0) and np.all(detail[field==0]==0)
           assert np.isfinite(detail).all() and detail.min()>=0 and detail.max()<=1
           print('Volume/detail neutral, flat area, local peak and background tests passed')
+          scene=np.full((100,100),.1,dtype=np.float32)
+          scene[20:80,20:80]=.8
+          scene[45:55,45:55]=.1
+          mask=foreground_mask(scene)
+          assert mask[0,0]==0 and mask[10,50]==0
+          assert mask[35,35]>.99 and mask[50,50]>.99
+          amplified=separate_volume_detail(scene,1,2)
+          cleaned=apply_background(amplified,mask,1)
+          assert np.all(cleaned[mask==0]==0)
+          assert np.array_equal(apply_background(amplified,mask,0),amplified)
+          assert cleaned[35,35]>.7
+          print('Background mask, enclosed detail, flat background and bypass passed')
           print('Closed mesh, oriented triangles, dimensions, STL and PNG16 passed')
           PY
