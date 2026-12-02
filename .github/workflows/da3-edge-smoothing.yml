@@ -64,8 +64,9 @@ jobs:
           if(!(await page.locator('#status').innerText()).includes('AI-барельеф готов: da3'))throw Error('Clay DA3 failed');
           const preview=await page.locator('#sculptPreview').evaluate(c=>({w:c.width,h:c.height}));
           if(preview.w<2||preview.h<2)throw Error('Missing sculpt preview');
-          const edgeTest=await page.evaluate(async()=>{const html=await(await fetch(location.href)).text();const fn=html.slice(html.indexOf('function smoothReliefEdges('),html.indexOf('function separateVolumeDetail('));const smooth=new Function(fn+';return smoothReliefEdges')();const a=Float32Array.from({length:49},(_,i)=>i%7<3?.2:.8);a[3*7+1]=.23;const b=smooth(a,7,7);return b[23]<.21&&b[24]>.79&&b[22]<.23&&b[22]>.2&&b.every(Number.isFinite);});
+          const edgeTest=await page.evaluate(async()=>{const html=await(await fetch(location.href)).text();const fn=html.slice(html.indexOf('function smoothReliefEdges('),html.indexOf('function separateVolumeDetail('));const smooth=new Function(fn+';return smoothReliefEdges')();const a=Float32Array.from({length:49},(_,i)=>i%7<3?.2:.8);a[3*7+1]=.23;const b=smooth(a,7,7);return b[23]<.21&&b[24]>.79&&b[22]<.23&&b[22]>.2&&b.every(v=>Number.isFinite(v)&&v>=.199999&&v<=.800001)&&smooth(new Float32Array(49).fill(.5),7,7).every(v=>v===.5);});
           if(!edgeTest)throw Error('Edge preservation test failed');
+          console.log('Edge smoothing: discontinuity preserved and small perturbation attenuated');
           await page.locator('#edgeSmooth').uncheck();
           await page.locator('#volumeAmount').evaluate(e=>{e.value='60';e.dispatchEvent(new Event('change'));});
           await page.locator('#reset').click();
