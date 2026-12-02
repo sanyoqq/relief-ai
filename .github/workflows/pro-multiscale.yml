@@ -1,0 +1,125 @@
+name: Pro 11.0 multiscale end-to-end
+on:
+  pull_request:
+    paths: ['pro/**','.github/workflows/pro-multiscale.yml']
+  push:
+    branches: ['experiment/11.0-neural-multiscale']
+    paths: ['pro/**','.github/workflows/pro-multiscale.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      RELIEF_DEVICE: cpu
+      RELIEF_MODEL: /tmp/da3_small.onnx
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r pro/requirements.txt onnxruntime==1.22.0 httpx==0.28.1
+      - name: Fetch pinned public model
+        run: curl --fail --location --retry 3 'https://huggingface.co/zerochocobo/DepthAnything3_ONNX/resolve/42d55167e034b58130643c159f2e537288e88367/da3_small.onnx' -o "$RELIEF_MODEL"
+      - name: Test actual inference via multipart API
+        working-directory: pro
+        run: |
+          python - <<'PY'
+          import io, zipfile, struct, time
+          import numpy as np
+          from PIL import Image, ImageDraw
+          from fastapi.testclient import TestClient
+          from app import app
+          im=Image.new('RGB',(240,320),'#777777')
+          draw=ImageDraw.Draw(im)
+          for r in range(90,0,-1):
+              q=int(230-r)
+              draw.ellipse((120-r,160-r,120+r,160+r),fill=(q,q,q))
+          raw=io.BytesIO()
+          im.save(raw,format='PNG')
+          c=TestClient(app)
+          start=time.monotonic()
+          res=c.post('/api/relief',files={'file':('synthetic.png',raw.getvalue(),'image/png')},data={'width':150,'resolution':128})
+          assert res.status_code==200,res.text[:1000]
+          with zipfile.ZipFile(io.BytesIO(res.content)) as z:
+              png=z.read('depth-16bit.png')
+              stl=z.read('relief.stl')
+              assert png[24]==16
+              d=np.asarray(Image.open(io.BytesIO(png)))
+              assert d.shape==(128,96),d.shape
+              assert np.ptp(d.astype(np.int32))>1000
+              faces=struct.unpack_from('<I',stl,80)[0]
+              assert faces>100 and len(stl)==84+50*faces
+              rec=np.frombuffer(stl,offset=84,dtype=[('n','<f4',(3,)),('v','<f4',(3,3)),('a','<u2')])
+              assert np.isfinite(rec['v']).all()
+              assert np.allclose(np.ptp(rec['v'].reshape(-1,3),axis=0)[:2],[150,200])
+              print('DA3 CPU: faces=',faces,'depth range=',int(d.min()),int(d.max()),'seconds=',round(time.monotonic()-start,2))
+          clay=c.post('/api/relief',files={'file':('synthetic.png',raw.getvalue(),'image/png')},data={'width':150,'resolution':128,'preparation':'clay'})
+          assert clay.status_code==200,clay.text[:1000]
+          with zipfile.ZipFile(io.BytesIO(clay.content)) as z:
+              prepared=np.asarray(Image.open(io.BytesIO(z.read('prepared-photo.png'))))
+              assert prepared.shape==(320,240,3)
+              assert np.array_equal(prepared[:,:,0],prepared[:,:,1]) and np.array_equal(prepared[:,:,1],prepared[:,:,2])
+              assert not np.array_equal(prepared,np.asarray(im))
+              new=np.asarray(Image.open(io.BytesIO(z.read('depth-16bit.png'))))
+              assert new.shape==d.shape and np.ptp(new.astype(np.int32))>1000
+              delta=float(np.mean(np.abs(new.astype(np.float32)-d.astype(np.float32)))/65535)
+              assert delta>0,'Preparation did not affect depth'
+              print('Clay vs original normalized depth MAE:',delta)
+          def background_case(mode,strength):
+              response=c.post('/api/relief',files={'file':('synthetic.png',raw.getvalue(),'image/png')},data={'width':150,'resolution':128,'background_mode':mode,'background':strength})
+              assert response.status_code==200,response.text[:1000]
+              with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+                  field=np.asarray(Image.open(io.BytesIO(archive.read('depth-16bit.png')))).astype(np.int32)
+                  mask=np.asarray(Image.open(io.BytesIO(archive.read('foreground-mask.png')))) if 'foreground-mask.png' in archive.namelist() else None
+                  binary=archive.read('relief.stl')
+                  assert len(binary)==84+50*struct.unpack_from('<I',binary,80)[0]
+                  return field,mask
+          kept,mask=background_case('keep',100)
+          assert mask is None and np.array_equal(kept,d),'Keep mode changed baseline'
+          bypass,mask=background_case('remove',0)
+          assert mask is not None and np.array_equal(bypass,kept),'Zero strength changed depth'
+          removed,mask=background_case('remove',100)
+          assert mask is not None and np.count_nonzero(mask==0)>0
+          assert np.all(removed<=kept+1)
+          assert removed.sum()<kept.sum(),'Removal did not lower background'
+          assert removed.max()>1000,'Foreground vanished'
+          partial,_=background_case('remove',50)
+          assert np.all(partial>=removed-1) and np.all(partial<=kept+1)
+          invalid=c.post('/api/relief',files={'file':('synthetic.png',raw.getvalue(),'image/png')},data={'background_mode':'invalid'})
+          assert invalid.status_code==422
+          print('Background keep/remove, 0/50/100 strength and invalid mode passed; mean reduction:',float(np.mean(kept-removed))/65535)
+          from multiscale import fuse_depth
+          field=np.linspace(.15,.85,64*48,dtype=np.float32).reshape(64,48)
+          calls=[]
+          def flat_crop(img):
+              calls.append(img.size)
+              return np.full((32,32),.5,dtype=np.float32)
+          assert np.array_equal(fuse_depth(im,flat_crop,field),field)
+          assert len(calls)==4
+          def varied_crop(img):
+              y,x=np.mgrid[:32,:32]
+              return (.2+.6*x/31+.08*np.sin(y/3)).astype(np.float32)
+          fused=fuse_depth(im,varied_crop,field)
+          assert fused.shape==field.shape and np.isfinite(fused).all()
+          assert np.max(np.abs(fused-field))<=.078001
+          assert np.array_equal(fused[0],field[0]) and np.array_equal(fused[-1],field[-1])
+          assert np.array_equal(fused[:,0],field[:,0]) and np.array_equal(fused[:,-1],field[:,-1])
+          start=time.monotonic()
+          multi=c.post('/api/relief',files={'file':('synthetic.png',raw.getvalue(),'image/png')},data={'width':150,'resolution':128,'depth_mode':'multiscale'})
+          assert multi.status_code==200,multi.text[:1000]
+          with zipfile.ZipFile(io.BytesIO(multi.content)) as archive:
+              p=archive.read('depth-16bit.png')
+              md=np.asarray(Image.open(io.BytesIO(p)))
+              assert p[24]==16 and md.shape==d.shape and np.ptp(md.astype(np.int32))>1000
+              binary=archive.read('relief.stl')
+              assert len(binary)==84+50*struct.unpack_from('<I',binary,80)[0]
+              print('Multiscale depth delta:',float(np.mean(np.abs(md.astype(np.float32)-d.astype(np.float32)))/65535),'seconds:',round(time.monotonic()-start,2))
+          invalid=c.post('/api/relief',files={'file':('synthetic.png',raw.getvalue(),'image/png')},data={'depth_mode':'invalid'})
+          assert invalid.status_code==422
+          assert c.get('/api/health').json()['model_loaded']
+          PY
