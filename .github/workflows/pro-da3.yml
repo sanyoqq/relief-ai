@@ -122,5 +122,9 @@ jobs:
           assert unchanged.status_code==200
           with zipfile.ZipFile(io.BytesIO(unchanged.content)) as archive:
               assert np.array_equal(np.asarray(Image.open(io.BytesIO(archive.read('depth-16bit.png')))),d)
+          zero=c.post('/api/relief',files={'file':('synthetic.png',raw.getvalue(),'image/png')},data={'width':150,'resolution':128,'background_mode':'remove','background':0,'foreground_range':'subject'})
+          assert zero.status_code==200,zero.text[:1000]
+          with zipfile.ZipFile(io.BytesIO(zero.content)) as archive:
+              assert np.array_equal(np.asarray(Image.open(io.BytesIO(archive.read('depth-16bit.png')))),d),'Subject normalization broke zero-strength bypass'
           assert c.get('/api/health').json()['model_loaded']
           PY
