@@ -64,7 +64,7 @@ def health():
     return {"device_requested":os.getenv("RELIEF_DEVICE","cpu"),"model_loaded":session is not None}
 
 @app.post("/api/relief")
-def generate(file:UploadFile=File(...),width:float=Form(150,ge=10,le=1000),relief:float=Form(8,gt=0,le=50),base:float=Form(3,gt=0,le=50),resolution:int=Form(768,ge=128,le=1536),preparation:Literal['original','clay']=Form('original'),volume:float=Form(100,ge=0,le=200),detail:float=Form(100,ge=0,le=250),detail_scale:float=Form(2,ge=1,le=6),background:float=Form(0,ge=0,le=100)):
+def generate(file:UploadFile=File(...),width:float=Form(150,ge=10,le=1000),relief:float=Form(8,gt=0,le=50),base:float=Form(3,gt=0,le=50),resolution:int=Form(768,ge=128,le=1536),preparation:Literal['original','clay']=Form('original'),volume:float=Form(100,ge=0,le=200),detail:float=Form(100,ge=0,le=250),detail_scale:float=Form(2,ge=1,le=6),background_mode:Literal['keep','remove']=Form('keep'),background:float=Form(100,ge=0,le=100)):
     if not lock.acquire(blocking=False): raise HTTPException(503,"Processor busy")
     try:
         data=file.file.read(25*1024*1024+1)
@@ -78,7 +78,7 @@ def generate(file:UploadFile=File(...),width:float=Form(150,ge=10,le=1000),relie
         if not 10<=height<=2000: raise HTTPException(422,"Height outside supported range")
         prepared=prepare_photo(image,preparation)
         raw=depth(prepared)
-        mask=foreground_mask(raw) if background>0 else None
+        mask=foreground_mask(raw) if background_mode=='remove' else None
         d=separate_volume_detail(raw,volume/100,detail/100,detail_scale)
         if mask is not None:
             d=apply_background(d,mask,background/100)
