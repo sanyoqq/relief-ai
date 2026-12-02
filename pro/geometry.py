@@ -93,9 +93,9 @@ def mesh(d,width,height,relief,base,resolution):
     faces=np.concatenate((f1,f2,np.stack((edge,edge[k],n+j),1),np.stack((edge[k],n+k,n+j),1),np.stack((np.full(e,n+e),n+j,n+k),1))).astype(np.int32)
     return vertices,faces,z
 
-def stl(v,f):
+def write_stl(v,f,out):
+    """Stream binary STL to a file-like sink."""
     # Bound temporary triangle/normal arrays for high-resolution CNC exports.
-    out=io.BytesIO()
     out.write(b"Relief AI Pro".ljust(80,b" ")+struct.pack("<I",len(f)))
     dtype=[("normal","<f4",(3,)),("vertices","<f4",(3,3)),("attribute","<u2")]
     for offset in range(0,len(f),65536):
@@ -107,4 +107,8 @@ def stl(v,f):
         rec=np.zeros(len(tri),dtype=dtype)
         rec["normal"]=n/length[:,None];rec["vertices"]=tri
         out.write(rec.tobytes())
+
+def stl(v,f):
+    out=io.BytesIO()
+    write_stl(v,f,out)
     return out.getvalue()
