@@ -102,5 +102,13 @@ jobs:
               e=np.asarray(Image.open(io.BytesIO(p)))
               assert p[24]==16 and e.shape==d.shape and np.ptp(e.astype(np.int32))>1000
               print('Mirror ensemble depth delta:',float(np.mean(np.abs(e.astype(np.float32)-d.astype(np.float32)))/65535))
+          edge=c.post('/api/relief',files={'file':('synthetic.png',raw.getvalue(),'image/png')},data={'resolution':128,'depth_padding':'edge'})
+          assert edge.status_code==200,edge.text[:1000]
+          with zipfile.ZipFile(io.BytesIO(edge.content)) as archive:
+              p=archive.read('depth-16bit.png')
+              ed=np.asarray(Image.open(io.BytesIO(p)))
+              assert p[24]==16 and ed.shape==d.shape and np.ptp(ed.astype(np.int32))>1000
+              assert not np.array_equal(ed,d)
+              print('Edge padding depth delta:',float(np.mean(np.abs(ed.astype(np.float32)-d.astype(np.float32)))/65535))
           assert c.get('/api/health').json()['model_loaded']
           PY
