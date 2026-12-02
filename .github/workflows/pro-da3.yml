@@ -55,5 +55,17 @@ jobs:
               assert np.isfinite(rec['v']).all()
               assert np.allclose(np.ptp(rec['v'].reshape(-1,3),axis=0)[:2],[150,200])
               print('DA3 CPU: faces=',faces,'depth range=',int(d.min()),int(d.max()),'seconds=',round(time.monotonic()-start,2))
+          clay=c.post('/api/relief',files={'file':('synthetic.png',raw.getvalue(),'image/png')},data={'width':150,'resolution':128,'preparation':'clay'})
+          assert clay.status_code==200,clay.text[:1000]
+          with zipfile.ZipFile(io.BytesIO(clay.content)) as z:
+              prepared=np.asarray(Image.open(io.BytesIO(z.read('prepared-photo.png'))))
+              assert prepared.shape==(320,240,3)
+              assert np.array_equal(prepared[:,:,0],prepared[:,:,1]) and np.array_equal(prepared[:,:,1],prepared[:,:,2])
+              assert not np.array_equal(prepared,np.asarray(im))
+              new=np.asarray(Image.open(io.BytesIO(z.read('depth-16bit.png'))))
+              assert new.shape==d.shape and np.ptp(new.astype(np.int32))>1000
+              delta=float(np.mean(np.abs(new.astype(np.float32)-d.astype(np.float32)))/65535)
+              assert delta>0,'Preparation did not affect depth'
+              print('Clay vs original normalized depth MAE:',delta)
           assert c.get('/api/health').json()['model_loaded']
           PY
