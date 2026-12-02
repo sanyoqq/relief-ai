@@ -6,7 +6,7 @@ from typing import Literal
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from fastapi.responses import Response, HTMLResponse
 from pathlib import Path
-from geometry import normalize, mesh, stl, png16, separate_volume_detail, foreground_mask, apply_background
+from geometry import normalize, mesh, write_stl, png16, separate_volume_detail, foreground_mask, apply_background
 
 from segmentation import saliency_mask
 
@@ -116,7 +116,8 @@ def generate(file:UploadFile=File(...),width:float=Form(150,ge=10,le=1000),relie
         v,f,z=mesh(d,width,height,relief,base,resolution)
         out=io.BytesIO()
         with zipfile.ZipFile(out,"w",compression=zipfile.ZIP_DEFLATED) as archive:
-            archive.writestr("relief.stl",stl(v,f))
+            with archive.open("relief.stl","w") as sink:
+                write_stl(v,f,sink)
             archive.writestr("depth-16bit.png",png16(z))
             if mask is not None:
                 archive.writestr("foreground-mask.png",png16(mask))
