@@ -10,6 +10,32 @@ def normalize(d):
     if hi-lo<1e-8: raise ValueError("Flat depth")
     return np.clip((d-lo)/(hi-lo),0,1).astype(np.float32)
 
+def separate_volume_detail(d, volume=1., detail=1., scale=2.):
+    """Split depth into broad shape and signed geometric detail, in float32."""
+    d=np.asarray(d,dtype=np.float32)
+    if volume==1. and detail==1.:
+        return d.copy()
+    r=max(1,round(min(d.shape)*scale/100))
+    # Separable normalized box filter with edge extension; no 8-bit conversion.
+    def blur(a):
+        for axis in (0,1):
+            pads=[(0,0),(0,0)];pads[axis]=(r,r)
+            p=np.pad(a,pads,mode="edge")
+            pad0=[(0,0),(0,0)];pad0[axis]=(1,0)
+            c=np.pad(np.cumsum(p,axis=axis,dtype=np.float64),pad0)
+            hi=[slice(None),slice(None)];lo=hi.copy()
+            hi[axis]=slice(2*r+1,None);lo[axis]=slice(None,-(2*r+1))
+            a=((c[tuple(hi)]-c[tuple(lo)])/(2*r+1)).astype(np.float32)
+        return a
+    t=np.clip(d/.06,0,1)
+    mask=t*t*(3-2*t)
+    weight=blur(mask)
+    broad=np.divide(blur(d*mask),weight,out=d.copy(),where=weight>1e-6)
+    broad*=mask
+    out=np.clip(volume*broad+detail*(d-broad),0,1)
+    out[d<=0]=0
+    return out.astype(np.float32)
+
 def png16(d):
     out=io.BytesIO()
     Image.fromarray(np.rint(np.clip(d,0,1)*65535).astype(np.uint16)).save(out,format="PNG")
