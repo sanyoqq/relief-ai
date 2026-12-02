@@ -86,7 +86,7 @@ def health():
     return {"device_requested":os.getenv("RELIEF_DEVICE","cpu"),"model_loaded":session is not None}
 
 @app.post("/api/relief")
-def generate(file:UploadFile=File(...),width:float=Form(150,ge=10,le=1000),relief:float=Form(8,gt=0,le=50),base:float=Form(3,gt=0,le=50),resolution:int=Form(768,ge=128,le=1536),preparation:Literal['original','clay']=Form('original'),volume:float=Form(100,ge=0,le=200),detail:float=Form(100,ge=0,le=250),detail_scale:float=Form(2,ge=1,le=6),background_mode:Literal['keep','remove']=Form('keep'),background:float=Form(100,ge=0,le=100),background_method:Literal['depth','neural']=Form('depth'),depth_ensemble:Literal['single','mirror']=Form('single'),depth_padding:Literal['neutral','edge']=Form('neutral')):
+def generate(file:UploadFile=File(...),width:float=Form(150,ge=10,le=1000),relief:float=Form(8,gt=0,le=50),base:float=Form(3,gt=0,le=50),resolution:int=Form(768,ge=128,le=1536),preparation:Literal['original','clay']=Form('original'),volume:float=Form(100,ge=0,le=200),detail:float=Form(100,ge=0,le=250),detail_scale:float=Form(2,ge=1,le=6),background_mode:Literal['keep','remove']=Form('keep'),background:float=Form(100,ge=0,le=100),background_method:Literal['depth','neural']=Form('depth'),depth_ensemble:Literal['single','mirror']=Form('single'),depth_padding:Literal['neutral','edge']=Form('neutral'),foreground_range:Literal['global','subject']=Form('global')):
     if not lock.acquire(blocking=False): raise HTTPException(503,"Processor busy")
     try:
         data=file.file.read(25*1024*1024+1)
@@ -103,6 +103,12 @@ def generate(file:UploadFile=File(...),width:float=Form(150,ge=10,le=1000),relie
         mask=None
         if background_mode=='remove':
             mask=saliency_mask(image,segmentation_model(),raw.shape) if background_method=='neural' else foreground_mask(raw)
+        if foreground_range=='subject' and mask is not None:
+            subject=raw[mask>=.85]
+            if subject.size>=32:
+                lo,hi=np.percentile(subject,[1,99])
+                if hi-lo>=.05:
+                    raw=np.clip((raw-lo)/(hi-lo),0,1).astype(np.float32)
         d=separate_volume_detail(raw,volume/100,detail/100,detail_scale)
         if mask is not None:
             d=apply_background(d,mask,background/100)
