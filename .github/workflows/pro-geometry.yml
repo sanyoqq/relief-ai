@@ -64,5 +64,32 @@ jobs:
           assert np.array_equal(apply_background(amplified,mask,0),amplified)
           assert cleaned[35,35]>.7
           print('Background mask, enclosed detail, flat background and bypass passed')
+          from segmentation import saliency_mask
+          from PIL import Image
+          from types import SimpleNamespace
+          class LocalModel:
+              def get_inputs(self):
+                  return [SimpleNamespace(name='input',type='tensor(float)',shape=[1,3,320,320])]
+              def get_outputs(self):
+                  return [SimpleNamespace(name='mask')]
+              def run(self, names, feed):
+                  assert names==['mask']
+                  x=feed['input']
+                  assert x.shape==(1,3,320,320) and x.dtype==np.float32
+                  assert np.isfinite(x).all()
+                  return [np.clip((x[:,0:1]*.229+.485),0,1)]
+          im=np.zeros((80,120,3),dtype=np.uint8)
+          im[20:60,30:90]=255
+          alpha=saliency_mask(Image.fromarray(im),LocalModel(),(40,60))
+          assert alpha.shape==(40,60) and alpha.dtype==np.float32
+          assert alpha[0,0]==0 and alpha[20,30]>.99
+          assert np.isfinite(alpha).all() and alpha.min()>=0 and alpha.max()<=1
+          try:
+              saliency_mask(Image.new('RGB',(80,80)),LocalModel(),(40,40))
+          except ValueError as exc:
+              assert 'Flat segmentation' in str(exc)
+          else:
+              raise AssertionError('Flat segmentation accepted')
+          print('Local segmentation contract, foreground, background and flat-mask rejection passed')
           print('Closed mesh, oriented triangles, dimensions, STL and PNG16 passed')
           PY
