@@ -1,0 +1,423 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Relief AI Web 10.9 DA3 auto detail experimental</title><style>*{box-sizing:border-box}body{margin:0;background:#151a21;color:#e8edf4;font:15px system-ui}header{padding:18px 24px;border-bottom:1px solid #35404d;font-size:23px;font-weight:700}main{display:grid;grid-template-columns:320px 1fr;min-height:85vh}aside{padding:18px;background:#202732;max-height:calc(100vh - 70px);overflow:auto}label{display:block;margin:14px 0 5px}input,select,button{width:100%;padding:9px;background:#303c4a;color:white;border:1px solid #536275;border-radius:6px}button{cursor:pointer;margin-top:12px;background:#356bc1}button:disabled{opacity:.5}button:hover:not(:disabled){filter:brightness(1.12)}section{min-width:0;padding:16px;overflow:hidden}#view{height:65vh;background:#10151c;border-radius:8px;overflow:hidden}canvas.preview{width:48%;max-height:150px;object-fit:contain;background:#111}#status{font-size:13px;color:#a9c6ef;overflow-wrap:anywhere}small{color:#aeb9c7}input[type=range]{padding:0;accent-color:#74a9ff}.toolbar{display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap}.toolbar button{margin:0;width:auto;flex:1;min-width:65px}#stats{font-size:13px;color:#a9c6ef}@media(max-width:700px){main{display:block}aside{max-height:none}#view{height:50vh}}</style><header>Relief AI Web 10.9 DA3 auto detail experimental <small>Тест качества — не стабильная версия</small></header><main><aside><label>Режим формирования рельефа</label><select id="mode"><option value="scene">Вся фотография — сохранить фон</option><option value="foreground" selected>Автофон — эксперимент 9.8</option><option value="photo">Главный объект — объём AI</option><option value="animal">Животное / портрет — сильный объём</option><option value="graphic">Рисунок / логотип — выпуклый силуэт</option><option value="raw">Исходная карта глубины</option></select><label>Подавление фона (%)</label><input id="bg" type="range" min="0" max="100" value="100"><output id="bgVal">100%</output><label>Подъём объекта (%)</label><input id="lift" type="range" min="0" max="200" value="100"><output id="liftVal">100%</output><label>Восстановление деталей (%)</label><input id="detailBoost" type="range" min="0" max="250" value="100"><output id="detailBoostVal">100%</output><label>Заполнение провалов (%)</label><input id="holes" type="range" min="0" max="200" value="100"><output id="holesVal">100%</output><label>Плоский фон (%)</label><input id="flatBg" type="range" min="0" max="100" value="100"><output id="flatBgVal">100%</output><label>Мягкость поверхности (%)</label><input id="skin" type="range" min="0" max="100" value="35"><output id="skinVal">35%</output><label>Плавность переходов (%)</label><input id="transition" type="range" min="0" max="100" value="55"><output id="transitionVal">55%</output><label>Текстура фотографии (%)</label><input id="texture" type="range" min="0" max="100" value="0"><output id="textureVal">0%</output><label>Разделение объёма и деталей (10.1)</label><label>Основной объём</label><input id="volumeAmount" type="range" min="0" max="200" value="100"><label>Мелкие детали</label><input id="detailAmount" type="range" min="0" max="250" value="100"><label>Масштаб деталей</label><input id="detailRadius" type="range" min="1" max="6" value="2"><label><input id="protectBg" type="checkbox" checked style="width:auto"> Защитить очищенный фон после обработки</label><label><input id="shapeTexture" type="checkbox" style="width:auto"> Подавить цветовые пятна (эксперимент)</label><label>Подготовка фото перед AI</label><select id="photoPrep"><option value="original">Исходное фото</option><option value="clay">Монохромная скульптурная подготовка (эксперимент)</option></select><label>Нейросеть</label><select id="modelChoice"><option value="da3">Depth Anything 3 Small — эксперимент</option><option value="base">Base — точнее, личное использование</option><option value="small">Small — быстрая, прежняя</option></select><small>Base: около 102 МБ, лицензия CC BY-NC 4.0. При ошибке выберите Small.</small><label>Фотография</label><input id="file" type="file" accept="image/*"><label>Локальное улучшение лица / человека</label><canvas id="roiView" style="width:100%;height:auto;display:block;touch-action:none;cursor:crosshair;background:#10151c"></canvas><small>Обведите участок фотографии пальцем или мышью. Для морды животного выберите локальный режим «Объект / животное».</small><label><input type="checkbox" id="autoFace" checked style="width:auto"> Автоматически найти лицо</label><label>Локальный расчёт<select id="cropType"><option value="human">Человек / лицо</option><option value="object">Объект / животное вручную</option><option value="autoObject">Автоучасток по глубине (эксперимент)</option></select></label><button id="clearROI" type="button">Убрать выделение</button><label>Геометрия лица (MediaPipe) <output id="faceGeometryVal">65%</output></label><input id="faceGeometry" type="range" min="0" max="100" value="65"><label>Сила локального объёма (%)</label><input id="localStrength" type="range" min="0" max="100" value="100"><output id="localStrengthVal">100%</output><label>Ширина, мм</label><input id="width" type="number" min="1" max="2000" value="150"><label>Высота рельефа, мм</label><input id="depth" type="number" min="0.1" max="100" step="0.1" value="14"><label>Основание, мм</label><input id="base" type="number" min="0.1" max="100" step="0.1" value="3"><label>Разрешение сетки</label><select id="res"><option>128</option><option>256</option><option>512</option><option selected>768</option><option>1024</option></select><label>Сглаживание (0–5)</label><input id="smooth" type="range" min="0" max="5" value="1"><label><input id="invert" type="checkbox" style="width:auto"> Инверсия глубины (чёрное выше)</label><label>Высота детали, мм (0 = авто)</label><input id="height" type="number" min="0" max="2000" value="0"><label>Контраст глубины <output id="contrastVal">1</output></label><input id="contrast" type="range" min="0.5" max="3" step="0.05" value="1"><label>Гамма <output id="gammaVal">1</output></label><input id="gamma" type="range" min="0.3" max="3" step="0.05" value="1"><label>Отсечение фона (%)</label><input id="cut" type="range" min="0" max="90" value="0"><label>Плавный край, мм</label><input id="fade" type="number" min="0" max="100" value="2"><label><input id="normalize" type="checkbox" checked style="width:auto"> Нормализовать глубину</label><label>Материал предпросмотра</label><select id="material"><option value="c6a17c">Дерево</option><option value="c9c9c9">Гипс</option><option value="af884f">Бронза</option></select><button id="ai" disabled>Создать AI-барельеф</button><button id="cancelAI" disabled>Отменить AI</button><button id="gray" disabled>По яркости (без ИИ)</button><button id="save" disabled>Сохранить STL</button><button id="map" disabled>Сохранить карту глубины PNG 16 бит</button><button id="importMap">Загрузить готовую карту глубины</button><input id="mapFile" type="file" accept="image/*" hidden><button id="reset">Сбросить настройки</button><p id="status">Загрузка 3D-редактора…</p><small>Версия 10.9 DA3 auto detail experimental: восстановление широкого объёма лица по предсказанной сетке.</small></aside><section><div class="toolbar"><button id="front">Вид сверху</button><button id="side">Сбоку</button><button id="iso">3D</button><button id="wire">Сетка</button></div><div style="display:flex;align-items:center;gap:12px;margin:8px 0"><span style="white-space:nowrap">Скорость вращения</span><input id="rotateSpeed" aria-label="Скорость вращения" type="range" min="0.002" max="0.08" step="0.001" value="0.015"><output id="rotateVal">1.5%</output></div><div id="view"></div><p id="stats"></p><p><canvas class="preview" id="photo"></canvas> <canvas class="preview" id="preparedPhoto" title="Вход нейросети после подготовки"></canvas> <canvas class="preview" id="heightmap"></canvas> <canvas class="preview" id="sculptPreview" title="Скульптурное освещение карты высот"></canvas></p><small>Мышь: вращение, колесо: масштаб. Размеры STL — в миллиметрах.</small></section></main><script>window.addEventListener("error",e=>{const el=document.getElementById("status");if(el)el.textContent="Ошибка запуска: "+(e.message||"не удалось загрузить модуль")},true);window.addEventListener("unhandledrejection",e=>{const el=document.getElementById("status");if(el)el.textContent="Ошибка: "+String(e.reason)});</script><script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script><script type="module">
+import * as T from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {STLExporter} from 'three/addons/exporters/STLExporter.js';
+const $=id=>document.getElementById(id), status=s=>$('status').textContent=s;
+let roi=null,localDepth=null,dragStart=null;let rawDepth=null,wire=false,sourceKind='ai',img=null,source=null,mesh=null,estimator=null,loadedModel=null,busy=false;
+const scene=new T.Scene();scene.background=new T.Color(0x151b23);
+const camera=new T.PerspectiveCamera(40,1,.1,10000),renderer=new T.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));$('view').append(renderer.domElement);
+camera.up.set(0,0,1); camera.position.set(100,-140,220);
+const controls=new OrbitControls(camera,renderer.domElement); controls.autoRotate=false; controls.rotateSpeed=0.015; controls.zoomSpeed=0.35; controls.panSpeed=0.4; controls.enableDamping=true; controls.dampingFactor=0.22; $('rotateSpeed').oninput=()=>{controls.rotateSpeed=Number($('rotateSpeed').value); $('rotateVal').value=(controls.rotateSpeed*100).toFixed(1)+'%';};
+scene.add(new T.HemisphereLight(0xffffff,0x465264,2));
+let light=new T.DirectionalLight(0xfff0da,3);light.position.set(-100,120,180);scene.add(light);
+let fill=new T.DirectionalLight(0xc2d8ff,1);fill.position.set(100,-80,100);scene.add(fill);
+new ResizeObserver(()=>{let w=$('view').clientWidth,h=$('view').clientHeight;renderer.setSize(w,h,false);renderer.domElement.style.width='100%';renderer.domElement.style.height='100%';camera.aspect=w/h;camera.updateProjectionMatrix()}).observe($('view'));
+renderer.setAnimationLoop(()=>{controls.update();renderer.render(scene,camera)});status('Выберите фотографию.');
+// Local, non-generative preprocessing. Preserve dimensions and fine luminance edges.
+function preparePhoto(input,output){
+ const w=input.width,h=input.height;canvasImage(output,input,w,h);
+ if($('photoPrep').value!=='clay')return output;
+ const ctx=output.getContext('2d'),p=ctx.getImageData(0,0,w,h),n=w*h,l=new Float32Array(n);
+ for(let i=0;i<n;i++){const j=4*i;l[i]=(.299*p.data[j]+.587*p.data[j+1]+.114*p.data[j+2])/255;}
+ const r=Math.max(1,Math.round(Math.min(w,h)*.025)),b=blur(l,w,h,r),fine=blur(l,w,h,Math.max(1,Math.round(r*.18)));
+ for(let i=0;i<n;i++){const j=4*i,v=clamp(.65+.38*(b[i]-.5)+.78*(fine[i]-b[i])+.65*(l[i]-fine[i]));const q=Math.round(255*v);p.data[j]=p.data[j+1]=p.data[j+2]=q;}
+ ctx.putImageData(p,0,0);return output;
+}
+function canvasImage(c,im,w,h){c.width=w;c.height=h;c.getContext('2d').drawImage(im,0,0,w,h)}
+function drawROI(){const c=$('roiView'),p=$('photo');if(!img)return;c.width=p.width;c.height=p.height;const ctx=c.getContext('2d');ctx.drawImage(p,0,0);if(roi){ctx.strokeStyle='#55d9ff';ctx.lineWidth=Math.max(2,c.width/200);ctx.strokeRect(roi.x*c.width,roi.y*c.height,roi.w*c.width,roi.h*c.height);}}
+function roiPoint(e){const b=$('roiView').getBoundingClientRect();return {x:clamp((e.clientX-b.left)/b.width),y:clamp((e.clientY-b.top)/b.height)};}
+$('roiView').onpointerdown=e=>{if(!img||busy)return;autoROI=false;detectedFace=null;faceSurface=null;dragStart=roiPoint(e);$('roiView').setPointerCapture(e.pointerId);};
+$('roiView').onpointermove=e=>{if(!dragStart)return;const p=roiPoint(e);roi={x:Math.min(p.x,dragStart.x),y:Math.min(p.y,dragStart.y),w:Math.abs(p.x-dragStart.x),h:Math.abs(p.y-dragStart.y)};drawROI();};
+$('roiView').onpointerup=e=>{if(!dragStart)return;dragStart=null;if(!roi||roi.w<.035||roi.h<.035)roi=null;localDepth=null;drawROI();if(source)build();status(roi?'Участок выделен. Нажмите «Создать AI-барельеф».':'Выделение снято.');};
+$('roiView').onpointercancel=()=>{dragStart=null;};
+$('localStrength').oninput=()=>$('localStrengthVal').value=$('localStrength').value+'%';$('localStrength').onchange=()=>build();
+$('cropType').onchange=()=>{if(busy)return;localDepth=null;faceSurface=null;detectedFace=null;if(autoROI){roi=null;autoROI=false;drawROI();}if(source)build();status('Режим участка изменён. Запустите AI заново.');};
+$('clearROI').onclick=()=>{if(busy)return;roi=null;autoROI=false;detectedFace=null;faceSurface=null;localDepth=null;drawROI();build();};
+let detectedFace=null, autoROI=false;
+let faceSurface=null;
+async function findFaceROI(){
+ const {FaceDetector,FilesetResolver}=await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22-rc.20250304/+esm');
+ const vision=await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22-rc.20250304/wasm');
+ const detector=await FaceDetector.createFromOptions(vision,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite',delegate:'CPU'},runningMode:'IMAGE',minDetectionConfidence:.45});
+ try{const p=$('photo'),faces=detector.detect(p).detections||[];if(!faces.length)return null;
+ const f=faces.sort((a,b)=>b.boundingBox.width*b.boundingBox.height-a.boundingBox.width*a.boundingBox.height)[0];
+ const b=f.boundingBox; detectedFace={x:b.originX/p.width,y:b.originY/p.height,w:b.width/p.width,h:b.height/p.height};
+ const x=clamp((b.originX-b.width*.32)/p.width),y=clamp((b.originY-b.height*.42)/p.height),r=clamp((b.originX+b.width*1.32)/p.width),bottom=clamp((b.originY+b.height*1.48)/p.height);
+ return {x,y,w:r-x,h:bottom-y};}finally{detector.close();}
+}
+
+// Rasterize the actual predicted face mesh, retaining its nearest visible surface.
+function rasterFace(points, connections, iw, ih){
+ const pts=points.slice(0,468); if(pts.length<468||pts.some(p=>![p.x,p.y,p.z].every(Number.isFinite)))return null;
+ const xs=pts.map(p=>p.x),ys=pts.map(p=>p.y),x=Math.min(...xs),y=Math.min(...ys),bw=Math.max(...xs)-x,bh=Math.max(...ys)-y;
+ if(bw<.015||bh<.015)return null;
+ const w=256,h=Math.max(32,Math.min(384,Math.round(w*bh*ih/(bw*iw))));
+ const coords=pts.map(p=>[(p.x-x)/bw*(w-1),(p.y-y)/bh*(h-1),-p.z]);
+ const adj=Array.from({length:468},()=>new Set());
+ for(const {start:a,end:b} of connections){if(a>=0&&b>=0&&a<468&&b<468){adj[a].add(b);adj[b].add(a);}}
+ const data=new Float32Array(w*h).fill(-Infinity),mask=new Float32Array(w*h);
+ for(let a=0;a<468;a++)for(const b of adj[a])if(b>a)for(const c of adj[b])if(c>b&&adj[a].has(c)){
+  const [ax,ay,az]=coords[a],[bx,by,bz]=coords[b],[cx,cy,cz]=coords[c];
+  const den=(by-cy)*(ax-cx)+(cx-bx)*(ay-cy);if(Math.abs(den)<1e-7)continue;
+  for(let j=Math.max(0,Math.floor(Math.min(ay,by,cy)));j<=Math.min(h-1,Math.ceil(Math.max(ay,by,cy)));j++)for(let i=Math.max(0,Math.floor(Math.min(ax,bx,cx)));i<=Math.min(w-1,Math.ceil(Math.max(ax,bx,cx)));i++){
+   const u=((by-cy)*(i-cx)+(cx-bx)*(j-cy))/den,v=((cy-ay)*(i-cx)+(ax-cx)*(j-cy))/den,t=1-u-v;
+   if(Math.min(u,v,t)<-1e-5)continue;const k=j*w+i,z=u*az+v*bz+t*cz;data[k]=Math.max(data[k],z);mask[k]=1;
+  }
+ }
+ const valid=[];for(let i=0;i<data.length;i++)if(mask[i])valid.push(data[i]);if(valid.length<w*h*.15)return null;
+ const lo=quantile(valid,.01),hi=quantile(valid,.99);if(hi-lo<1e-6)return null;
+ for(let i=0;i<data.length;i++)data[i]=mask[i]?clamp((data[i]-lo)/(hi-lo)):0;
+ // Fade only near mesh boundaries; no artificial ellipse or brightness displacement.
+ const soft=blur(mask,w,h,Math.max(2,Math.round(w*.035)));
+ const smooth=maskedBlur(data,mask,w,h,1);
+ return {x,y,bw,bh,w,h,data:smooth,mask:Float32Array.from(mask,(v,i)=>v*clamp((soft[i]-.45)/.55)),count:pts.length};
+}
+async function detectFaceSurface(){
+ const {FaceLandmarker,FilesetResolver}=await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22-rc.20250304/+esm');
+ const vision=await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22-rc.20250304/wasm');
+ const detector=await FaceLandmarker.createFromOptions(vision,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',delegate:'CPU'},runningMode:'IMAGE',numFaces:3,minFaceDetectionConfidence:.45,minFacePresenceConfidence:.45});
+ try{const p=$('photo');const faces=detector.detect(p).faceLandmarks||[];let surfaces=faces.map(f=>rasterFace(f,FaceLandmarker.FACE_LANDMARKS_TESSELATION,p.width,p.height)).filter(Boolean);
+ if(roi)surfaces=surfaces.filter(f=>f.x+f.bw/2>=roi.x&&f.x+f.bw/2<=roi.x+roi.w&&f.y+f.bh/2>=roi.y&&f.y+f.bh/2<=roi.y+roi.h);
+ return surfaces.sort((a,b)=>b.bw*b.bh-a.bw*a.bh)[0]||null;}finally{detector.close();}
+}
+function mergeFaceSurface(a,w,h){
+ if(!faceSurface||sourceKind!=='ai'||!['scene','photo','animal','foreground'].includes($('mode').value))return a;
+ const f=faceSurface,strength=+$('faceGeometry').value/100;if(!strength)return a;
+ const x0=Math.max(0,Math.ceil(f.x*(w-1))),x1=Math.min(w-1,Math.floor((f.x+f.bw)*(w-1))),y0=Math.max(0,Math.ceil(f.y*(h-1))),y1=Math.min(h-1,Math.floor((f.y+f.bh)*(h-1)));
+ const broad=maskedBlur(f.data,f.mask,f.w,f.h,Math.max(3,Math.round(f.w*.11)));
+ const fine=maskedBlur(f.data,f.mask,f.w,f.h,Math.max(1,Math.round(f.w*.025)));
+ // 9.7 experiment: retain broad facial convexity from the predicted mesh.
+ const residual=Float32Array.from(f.data,(v,i)=>.50*(v-broad[i])+.25*(v-fine[i])+.25*broad[i]);
+ let sum=0,weights=0;for(let i=0;i<residual.length;i++){sum+=residual[i]*f.mask[i];weights+=f.mask[i];}
+ if(weights<1)return a;const offset=sum/weights;
+ const out=a.slice(),sign=$('invert').checked?-1:1;
+ for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
+  const u=(x/(w-1)-f.x)/f.bw,v=(y/(h-1)-f.y)/f.bh,i=y*w+x;
+  const weight=strength*sampleField(f.mask,f.w,f.h,u,v);
+  const delta=sign*.24*(sampleField(residual,f.w,f.h,u,v)-offset);
+  // Preserve the scene height and fine features already present in its depth map.
+  const room=delta>0?Math.max(.015,1-a[i]):Math.max(.015,a[i]);
+  out[i]=a[i]+weight*room*Math.tanh(delta/room);
+ }
+ return out;
+}
+$('faceGeometry').oninput=()=>$('faceGeometryVal').value=$('faceGeometry').value+'%';
+$('faceGeometry').onchange=()=>build();
+
+const WORKER_SOURCE="let da3session=null,ort=null;\nasync function da3(url){\n const N=518;\n if(!da3session){self.postMessage({progress:'DA3: загрузка модели…'});ort=await import('https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/ort.wasm.min.mjs');ort.env.wasm.numThreads=1;ort.env.wasm.proxy=false;ort.env.wasm.wasmPaths='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/';da3session=await ort.InferenceSession.create('https://huggingface.co/zerochocobo/DepthAnything3_ONNX/resolve/42d55167e034b58130643c159f2e537288e88367/da3_small.onnx',{executionProviders:['wasm']});}\n self.postMessage({progress:'DA3: расчёт глубины…'});\n const im=await createImageBitmap(await(await fetch(url)).blob());let w,h,padX,padY;\n const c=new OffscreenCanvas(N,N),ctx=c.getContext('2d');const k=N/Math.max(im.width,im.height);w=Math.max(1,Math.round(im.width*k));h=Math.max(1,Math.round(im.height*k));padX=Math.floor((N-w)/2);padY=Math.floor((N-h)/2);ctx.fillStyle='#808080';ctx.fillRect(0,0,N,N);ctx.drawImage(im,padX,padY,w,h);im.close();\n const p=ctx.getImageData(0,0,N,N).data,x=new Uint8Array(3*N*N);for(let j=0;j<N*N;j++)for(let ch=0;ch<3;ch++)x[3*j+ch]=p[4*j+ch];\n const res=await da3session.run({image:new ort.Tensor('uint8',x,[1,N,N,3])});const t=res.depth;if(!t)throw Error('DA3: missing depth output');const H=t.dims.at(-2),W=t.dims.at(-1);if(H*W!==t.data.length)throw Error('DA3: unexpected output shape');\n const x0=Math.floor(padX*W/N),y0=Math.floor(padY*H/N),ww=Math.max(1,Math.min(W-x0,Math.round(w*W/N))),hh=Math.max(1,Math.min(H-y0,Math.round(h*H/N)));const a=new Float32Array(ww*hh);let lo=Infinity,hi=-Infinity;for(let y=0;y<hh;y++)for(let x=0;x<ww;x++){const v=-t.data[(y+y0)*W+x+x0];if(!Number.isFinite(v))throw Error('DA3: nonfinite depth');a[y*ww+x]=v;lo=Math.min(lo,v);hi=Math.max(hi,v);}if(!(hi-lo>1e-7))throw Error('DA3: flat depth');\n const data=Uint8Array.from(a,v=>Math.round(255*(v-lo)/(hi-lo)));self.postMessage({result:{depth:{width:ww,height:hh,channels:1,data},predicted_depth:{dims:[1,hh,ww],data:a}}},[data.buffer,a.buffer]);\n}\nlet estimator=null,loaded=null; self.onmessage=async({data:m})=>{try{if(m.model==='da3'){await da3(m.url);return;}if(!estimator||loaded!==m.model){if(estimator){await estimator.dispose();estimator=null;}const {pipeline,env}=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.5.2/dist/transformers.min.js');env.allowLocalModels=false;env.useBrowserCache=true;env.backends.onnx.wasm.numThreads=1;env.backends.onnx.wasm.proxy=false;let errors=[];for(const dtype of (m.model==='base'?['q8','q4']:['q8','fp32','q4'])){try{self.postMessage({progress:'AI: загрузка '+m.model+' '+dtype});estimator=await pipeline('depth-estimation','onnx-community/depth-anything-v2-'+m.model,{device:'wasm',dtype,progress_callback:p=>{if(p.status==='progress')self.postMessage({progress:'AI: '+(p.file||'модель')+' '+Math.round(p.progress||0)+'%'})}});loaded=m.model;break}catch(e){errors.push(String(e?.message||e));}}if(!estimator)throw Error(errors.join(' | '));}self.postMessage({progress:'AI: вычисление глубины в отдельном потоке…'});const r=await estimator(m.url),d=r.depth,t=r.predicted_depth;const depth={width:d.width,height:d.height,channels:d.channels,data:Uint8Array.from(d.data)};const predicted_depth=t?{dims:Array.from(t.dims),data:Float32Array.from(t.data)}:null;const transfer=[depth.data.buffer];if(predicted_depth)transfer.push(predicted_depth.data.buffer);self.postMessage({result:{depth,predicted_depth}},transfer);}catch(e){self.postMessage({error:String(e?.message||e)});}};";
+let depthWorker=null, activeReject=null;
+function stopDepthWorker(){if(depthWorker)depthWorker.terminate();depthWorker=null;if(activeReject){const reject=activeReject;activeReject=null;reject(Error('Расчёт отменён'));}}
+function runDepth(url,model){return new Promise((resolve,reject)=>{if(!depthWorker){const u=URL.createObjectURL(new Blob([WORKER_SOURCE],{type:'text/javascript'}));try{depthWorker=new Worker(u,{type:'module'});}finally{URL.revokeObjectURL(u);}}const w=depthWorker;let timer;const cleanup=()=>{clearTimeout(timer);activeReject=null;w.onmessage=null;w.onerror=null;};const fail=e=>{cleanup();if(depthWorker===w){w.terminate();depthWorker=null;}reject(e);};activeReject=e=>{cleanup();reject(e);};timer=setTimeout(()=>fail(Error('Превышено время расчёта (10 минут)')),600000);w.onerror=e=>fail(Error(e.message||'Ошибка фонового потока'));w.onmessage=({data:m})=>{if(m.progress){status(m.progress);return;}if(m.error){fail(Error(m.error));return;}cleanup();resolve(m.result);};w.postMessage({url,model});});}
+$('cancelAI').onclick=()=>stopDepthWorker();
+
+// Select one salient depth region; this is not semantic animal recognition.
+function chooseDetailROI(data,w,h){
+ if(w<8||h<8||data.length!==w*h)return null;
+ const lo=quantile(data,.05),hi=quantile(data,.95);
+ if(!Number.isFinite(lo)||!Number.isFinite(hi)||hi-lo<1e-6)return null;
+ const z=Float32Array.from(data,v=>clamp((v-lo)/(hi-lo)));
+ const smooth=blur(z,w,h,Math.max(1,Math.round(Math.min(w,h)*.012)));
+ const broad=blur(z,w,h,Math.max(2,Math.round(Math.min(w,h)*.065)));
+ const scores=Float32Array.from(z,(v,i)=>Math.abs(smooth[i]-broad[i])*clamp((smooth[i]-.15)/.45));
+ const rw=Math.max(3,Math.round(w*.36)),rh=Math.max(3,Math.round(h*.36));
+ let best=0,box=null;
+ for(let y=0;y<=h-rh;y+=Math.max(1,Math.round(h*.06)))for(let x=0;x<=w-rw;x+=Math.max(1,Math.round(w*.06))){
+  let sum=0;
+  for(let j=y+1;j<y+rh-1;j+=2)for(let i=x+1;i<x+rw-1;i+=2)sum+=scores[j*w+i];
+  const score=sum/(Math.ceil((rw-2)/2)*Math.ceil((rh-2)/2));
+  if(score>best){best=score;box={x:x/w,y:y/h,w:rw/w,h:rh/h};}
+ }
+ return best>.006?box:null;
+}
+function autoDetailFromResult(r){
+ const d=r.depth,t=r.predicted_depth;
+ if(t?.data&&t.dims?.length>=2){const w=t.dims.at(-1),h=t.dims.at(-2);if(w*h===t.data.length)return chooseDetailROI(t.data,w,h);}
+ if(d?.data&&d.width&&d.height)return chooseDetailROI(Float32Array.from({length:d.width*d.height},(_,i)=>d.data[i*(d.channels||1)]),d.width,d.height);
+ return null;
+}
+async function inferCrop(){
+ const objectMode=$('cropType').value!=='human';
+ const p=$('photo');
+ const pad=.12;
+ const box={x:Math.max(0,roi.x-roi.w*pad),y:Math.max(0,roi.y-roi.h*pad),w:Math.min(1,roi.w*(1+2*pad)),h:Math.min(1,roi.h*(1+2*pad))};
+ box.w=Math.min(box.w,1-box.x); box.h=Math.min(box.h,1-box.y);
+ const c=document.createElement('canvas');
+ c.width=Math.max(2,Math.round(box.w*p.width)); c.height=Math.max(2,Math.round(box.h*p.height));
+ const cctx=c.getContext('2d');
+ cctx.drawImage(img,box.x*img.width,box.y*img.height,box.w*img.width,box.h*img.height,0,0,c.width,c.height);
+ const rgba=cctx.getImageData(0,0,c.width,c.height).data;
+ const lum=new Float32Array(c.width*c.height);
+ for(let i=0;i<lum.length;i++)lum[i]=(rgba[i*4]*.299+rgba[i*4+1]*.587+rgba[i*4+2]*.114)/255;
+ const prepared=preparePhoto(c,document.createElement('canvas'));const blob=await new Promise((ok,fail)=>prepared.toBlob(b=>b?ok(b):fail(new Error('Нет участка')),'image/png'));
+ const url=URL.createObjectURL(blob); let r;
+ try{r=await runDepth(url,$('modelChoice').value)}finally{URL.revokeObjectURL(url)}
+ const d=r.depth,t=r.predicted_depth; let w=d?.width,h=d?.height,data;
+ if(t?.data&&t.dims?.length>=2&&t.dims.at(-1)*t.dims.at(-2)===t.data.length){w=t.dims.at(-1);h=t.dims.at(-2);data=Float32Array.from(t.data)}
+ else if(d?.data&&w&&h){data=Float32Array.from({length:w*h},(_,i)=>d.data[i*(d.channels||1)])}
+ else throw new Error('Нет локальной карты');
+ const lo=quantile(data,.02),hi=quantile(data,.985); if(!(hi-lo>1e-7))throw new Error('Локальная карта плоская');
+ data=Float32Array.from(data,v=>clamp((v-lo)/(hi-lo)));
+ if(objectMode)return {box,w,h,data,mask:new Float32Array(w*h).fill(1),objectMode:true};
+ const edge=quantile(borderVals(data,w,h),.7), span=Math.max(.06,(quantile(data,.98)-edge)*.7);
+ let mask=new Float32Array(w*h);
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const i=y*w+x, cx=x/(w-1)-.5, cy=y/(h-1)-.5;
+  const center=clamp(1-Math.hypot(cx,cy)*1.5);
+  const d0=clamp((data[i]-edge)/span);
+  const l=sampleField(lum,c.width,c.height,x/(w-1),y/(h-1));
+  const contrast=clamp((.75-l)*.25 + (l-.2)*.1);
+  const m=clamp(d0*.78 + center*.18 + contrast*.04);
+  mask[i]=m*m*(3-2*m);
+ }
+ mask=closeFilter(mask,w,h,Math.max(1,Math.min(5,Math.round(Math.min(w,h)*.025))));
+ mask=blur(mask,w,h,Math.max(1,Math.round(Math.min(w,h)*.05)));
+ const bodyMask=blur(mask,w,h,Math.max(1,Math.round(Math.min(w,h)*.03)));
+ let xMin=w-1,xMax=0,yTop=h-1,yBottom=0,topW=0,sumX=0,sumY=0,any=false;
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const i=y*w+x, m=bodyMask[i];
+  if(m>.08){
+   any=true; if(x<xMin)xMin=x; if(x>xMax)xMax=x; if(y<yTop)yTop=y; if(y>yBottom)yBottom=y;
+  }
+ }
+ if(!any){xMin=0;xMax=w-1;yTop=0;yBottom=h-1}
+ const bh=Math.max(1,yBottom-yTop+1), bw=Math.max(1,xMax-xMin+1);
+ const topLimit=Math.min(h-1,Math.round(yTop+bh*.45));
+ for(let y=yTop;y<=topLimit;y++)for(let x=xMin;x<=xMax;x++){
+  const m=bodyMask[y*w+x]; if(m<=.05)continue;
+  topW+=m; sumX+=x*m; sumY+=y*m;
+ }
+ const headCx=detectedFace?(detectedFace.x+detectedFace.w*.5-box.x)/box.w*(w-1):topW?sumX/topW:(xMin+xMax)/2;
+ const headCy=detectedFace?(detectedFace.y+detectedFace.h*.5-box.y)/box.h*(h-1):topW?sumY/topW:(yTop+topLimit)/2;
+ const headRx=detectedFace?Math.max(4,detectedFace.w/box.w*w*.57):Math.max(4,bw*.18), headRy=detectedFace?Math.max(5,detectedFace.h/box.h*h*.60):Math.max(5,bh*.14);
+ const torsoCx=(xMin+xMax)/2, torsoCy=yTop+bh*.58, torsoRx=Math.max(6,bw*.2), torsoRy=Math.max(8,bh*.24);
+ let faceMask=new Float32Array(w*h), torsoMask=new Float32Array(w*h);
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const i=y*w+x, bm=bodyMask[i];
+  const dx=(x-headCx)/headRx, dy=(y-headCy)/headRy;
+  const e=1-(dx*dx+dy*dy);
+  const fx=(x-torsoCx)/torsoRx, fy=(y-torsoCy)/torsoRy;
+  const t0=1-(fx*fx+fy*fy);
+  faceMask[i]=bm>0?clamp(e)*bm:0;
+  torsoMask[i]=bm>0?clamp(t0)*bm:0;
+ }
+ faceMask=blur(faceMask,w,h,Math.max(1,Math.round(Math.min(w,h)*.03)));
+ torsoMask=blur(torsoMask,w,h,Math.max(1,Math.round(Math.min(w,h)*.05)));
+ return {box,w,h,data,mask,bodyMask,faceMask,torsoMask};
+}
+function sampleField(d,w,h,u,v){const x=clamp(u)*(w-1),y=clamp(v)*(h-1),i=Math.floor(x),j=Math.floor(y),k=Math.min(w-1,i+1),l=Math.min(h-1,j+1),a=x-i,b=y-j;return (1-b)*((1-a)*d[j*w+i]+a*d[j*w+k])+b*((1-a)*d[l*w+i]+a*d[l*w+k]);}
+function mergeObjectCrop(a,w,h,local,strength,sign){
+ const {box,data,w:dw,h:dh}=local;
+ const near=blur(data,dw,dh,Math.max(1,Math.round(Math.min(dw,dh)*.015)));
+ const broad=blur(data,dw,dh,Math.max(2,Math.round(Math.min(dw,dh)*.12)));
+ const out=a.slice();
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const u=(x/(w-1)-box.x)/box.w,v=(y/(h-1)-box.y)/box.h;
+  if(u<=0||v<=0||u>=1||v>=1)continue;
+  const t=clamp(Math.min(u,v,1-u,1-v)/.22),weight=t*t*(3-2*t);
+  const z=sampleField(data,dw,dh,u,v),n=sampleField(near,dw,dh,u,v),b=sampleField(broad,dw,dh,u,v);
+  const delta=sign*strength*weight*clamp(.24*(n-b)+.12*(z-n),-.08,.08);
+  const i=y*w+x;out[i]=clamp(a[i]+delta);
+ }
+ return out;
+}
+function mergeLocal(a,w,h){
+ if(!localDepth||sourceKind!=='ai'||!['scene','photo','animal','foreground'].includes($('mode').value))return a;
+ const {box,data,mask,bodyMask,faceMask,torsoMask,w:dw,h:dh}=localDepth;
+ const strength=+$('localStrength').value/100; if(!strength)return a;
+ if(localDepth.objectMode)return mergeObjectCrop(a,w,h,localDepth,strength,$('invert').checked?-1:1);
+ const soft=blur(data,dw,dh,Math.max(1,Math.round(Math.min(dw,dh)*.1)));
+ const broad=blur(data,dw,dh,Math.max(1,Math.round(Math.min(dw,dh)*.22)));
+ const sign=$('invert').checked?-1:1;
+ const x0=Math.max(0,Math.floor(box.x*(w-1))),x1=Math.min(w-1,Math.ceil((box.x+box.w)*(w-1)));
+  const out=a.slice();
+ for(let y=Math.max(0,Math.floor(box.y*(h-1)));y<=Math.min(h-1,Math.ceil((box.y+box.h)*(h-1)));y++)for(let x=x0;x<=x1;x++){
+  const u=(x/(w-1)-box.x)/box.w, v=(y/(h-1)-box.y)/box.h;
+  let edgeFade=clamp(Math.min(u,v,1-u,1-v)/.18); edgeFade=edgeFade*edgeFade*(3-2*edgeFade);
+  if(!edgeFade)continue;
+  const m=sampleField(mask,dw,dh,u,v); if(m<.02)continue;
+  const bm=bodyMask?sampleField(bodyMask,dw,dh,u,v):m;
+  const fm=faceMask?sampleField(faceMask,dw,dh,u,v):0;
+  const tm=torsoMask?sampleField(torsoMask,dw,dh,u,v):0;
+  const z=sampleField(data,dw,dh,u,v), s=sampleField(soft,dw,dh,u,v), b=sampleField(broad,dw,dh,u,v);
+  const person=Math.max(m,bm);
+  const localShape=clamp(0.14 + 0.84*z + 0.28*(z-s) + 0.22*(z-b));
+  const personPush=sign*((localShape-.49)*(.30+.20*person) + (z-s)*(.18+.12*tm) + (z-b)*(.14+.06*person));
+  const facePush=sign*((localShape-.42)*.18 + (z-s)*.42 + (s-b)*.22 + (z-b)*.12)*fm;
+  const torsoPush=sign*((localShape-.45)*.12 + (z-s)*.18 + (z-b)*.08)*tm;
+  const blend=strength*edgeFade*clamp(.24+.76*person);
+  const localAdd=personPush*blend + torsoPush*Math.min(1,blend*.95) + facePush*Math.min(1,blend*1.35);
+  const i=y*w+x;
+  // Reserve headroom and avoid applying two large face corrections at once.
+  let overlap=0;if(faceSurface){const f=faceSurface,fu=(x/(w-1)-f.x)/f.bw,fv=(y/(h-1)-f.y)/f.bh;if(fu>=0&&fu<=1&&fv>=0&&fv<=1)overlap=sampleField(f.mask,f.w,f.h,fu,fv)*(+$('faceGeometry').value/100);}
+  const delta=localAdd*(1-.8*overlap)*.42;
+  const room=delta>0?Math.max(.015,1-a[i]):Math.max(.015,a[i]);
+  out[i]=a[i]+room*Math.tanh(delta/room);
+ }
+ return out;
+}
+function num(id,min,max){let v=Number($(id).value);return Number.isFinite(v)?Math.max(min,Math.min(max,v)):min}
+function clamp(v,a=0,b=1){return Math.min(b,Math.max(a,v))}
+function quantile(a,q){let b=Array.from(a).filter(Number.isFinite).sort((x,y)=>x-y);return b.length?b[Math.floor((b.length-1)*q)]:0}
+function blur(a,w,h,r){r=Math.max(1,Math.round(r));let b=new Float32Array(a.length),c=new Float32Array(a.length);for(let y=0;y<h;y++){let row=y*w,sum=0;for(let k=-r;k<=r;k++)sum+=a[row+Math.max(0,Math.min(w-1,k))];for(let x=0;x<w;x++){b[row+x]=sum/(2*r+1);sum+=a[row+Math.min(w-1,x+r+1)]-a[row+Math.max(0,x-r)]}}for(let x=0;x<w;x++){let sum=0;for(let k=-r;k<=r;k++)sum+=b[Math.max(0,Math.min(h-1,k))*w+x];for(let y=0;y<h;y++){c[y*w+x]=sum/(2*r+1);sum+=b[Math.min(h-1,y+r+1)*w+x]-b[Math.max(0,y-r)*w+x]}}return c}
+function maxFilter(a,w,h,r){r=Math.max(1,Math.round(r));let b=new Float32Array(a.length);for(let y=0;y<h;y++)for(let x=0;x<w;x++){let m=0;for(let yy=Math.max(0,y-r);yy<=Math.min(h-1,y+r);yy++)for(let xx=Math.max(0,x-r);xx<=Math.min(w-1,x+r);xx++)m=Math.max(m,a[yy*w+xx]);b[y*w+x]=m}return b}
+function minFilter(a,w,h,r){r=Math.max(1,Math.round(r));let b=new Float32Array(a.length);for(let y=0;y<h;y++)for(let x=0;x<w;x++){let m=1;for(let yy=Math.max(0,y-r);yy<=Math.min(h-1,y+r);yy++)for(let xx=Math.max(0,x-r);xx<=Math.min(w-1,x+r);xx++)m=Math.min(m,a[yy*w+xx]);b[y*w+x]=m}return b}
+function closeFilter(a,w,h,r){return minFilter(maxFilter(a,w,h,r),w,h,r)}
+function borderVals(a,w,h){let b=[];for(let x=0;x<w;x++){b.push(a[x],a[(h-1)*w+x])}for(let y=1;y<h-1;y++){b.push(a[y*w],a[y*w+w-1])}return b}
+function avgCenter(a,w,h){let x0=Math.floor(w*.25),x1=Math.ceil(w*.75),y0=Math.floor(h*.2),y1=Math.ceil(h*.8),s=0,n=0;for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){s+=a[y*w+x];n++}return n?s/n:0}
+function imageLumData(im,w,h){let c=document.createElement('canvas');canvasImage(c,im,w,h);let d=c.getContext('2d').getImageData(0,0,w,h).data;let a=new Float32Array(w*h);for(let i=0;i<a.length;i++)a[i]=(d[4*i]*.299+d[4*i+1]*.587+d[4*i+2]*.114)/255;return a}
+function deriveMask(depth,w,h,lum,mode){
+ const edge=quantile(borderVals(depth,w,h),.65), high=quantile(depth,.98);
+ const threshold=edge+.08*Math.max(.05,high-edge);
+ const span=Math.max(.025,(high-threshold)*.45);
+ let m=Float32Array.from(depth,v=>{let t=clamp((v-threshold)/span);return t*t*(3-2*t)});
+ return blur(m,w,h,Math.max(1,Math.round(Math.min(w,h)*.004)));
+}
+// Normalized convolution prevents the flat background from pulling down object edges.
+function maskedBlur(a,m,w,h,r){let weighted=Float32Array.from(a,(v,i)=>v*m[i]);let n=blur(weighted,w,h,r),d=blur(m,w,h,r);return Float32Array.from(n,(v,i)=>d[i]>.001?v/d[i]:a[i]);}
+// Separate broad shape from detail; reserve height for near surfaces.
+// Suppress chromatic edges in photographic texture without altering depth geometry.
+function reliefTexture(im,w,h){
+ const c=document.createElement('canvas');canvasImage(c,im,w,h);const p=c.getContext('2d').getImageData(0,0,w,h).data;
+ const n=w*h,l=new Float32Array(n),chroma=new Float32Array(n);
+ for(let i=0;i<n;i++){const r=p[4*i]/255,g=p[4*i+1]/255,b=p[4*i+2]/255;l[i]=.299*r+.587*g+.114*b;chroma[i]=Math.max(r,g,b)-Math.min(r,g,b);}
+ const r=Math.max(1,Math.round(Math.min(w,h)*.008)),base=blur(l,w,h,r),smoothC=blur(chroma,w,h,r);
+ return Float32Array.from(l,(v,i)=>{const change=Math.abs(chroma[i]-smoothC[i]),weight=clamp(1-change*5,.15,1);return base[i]+(v-base[i])*weight;});
+}
+function renderSculptPreview(a,w,h){
+ const c=$('sculptPreview');c.width=w;c.height=h;const ctx=c.getContext('2d'),p=ctx.createImageData(w,h);
+ const strength=Math.min(w,h)*.045;
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const i=y*w+x,dx=(a[y*w+Math.min(w-1,x+1)]-a[y*w+Math.max(0,x-1)])*strength,dy=(a[Math.min(h-1,y+1)*w+x]-a[Math.max(0,y-1)*w+x])*strength;
+  const light=clamp((1+.55*dx+.7*dy)/Math.sqrt((1+dx*dx+dy*dy)*1.7925),0,1);
+  const v=Math.round(255*(.22+.78*light));p.data.set([v,v,v,255],4*i);
+ }ctx.putImageData(p,0,0);
+}
+function sceneRelief(a,w,h,lum){
+ const z=Float32Array.from(a,v=>clamp($('invert').checked?1-v:v));
+ const size=Math.min(w,h),r=Math.max(1,Math.round(size*.008));
+ const near=blur(z,w,h,r), mid=blur(z,w,h,r*3), broad=blur(z,w,h,r*8);
+ const boost=+$('detailBoost').value/250, texture=+$('texture').value/100, skin=+$('skin').value/100;
+ const l1=lum&&texture?blur(lum,w,h,Math.max(1,Math.round(r/2))):null,l2=lum&&texture?blur(lum,w,h,r*2):null;
+ return Float32Array.from(z,(v,i)=>{
+ const shape=v*(1-.4*skin)+near[i]*.4*skin;
+ const base=.72*shape+.18*Math.sqrt(shape);
+ const geometry=boost*(.35*(v-near[i])+.30*(near[i]-mid[i])+.22*(mid[i]-broad[i]));
+ const detail=lum&&texture?texture*(.12*clamp(l1[i]-l2[i],-.2,.2)+.045*clamp(lum[i]-l1[i],-.15,.15)):0;
+ return base+geometry+detail;
+ });
+}
+function toneRelief(v,con,gamma){
+ v=clamp(v); if(v===0||v===1)return v;
+ const t=v/(v+(1-v)*con); return Math.pow(t,gamma);
+}
+function buildReliefFromAI(depth,w,h,lum){
+ const mode=$('mode').value,bg=+$('bg').value/100,lift=+$('lift').value/200,boost=+$('detailBoost').value/250,holes=+$('holes').value/200;
+ const lo=quantile(depth,.01),hi=quantile(depth,.995);
+ let z=Float32Array.from(depth,v=>clamp((v-lo)/Math.max(1e-7,hi-lo)));
+ if($('invert').checked)for(let i=0;i<z.length;i++)z[i]=1-z[i];
+ const mask=deriveMask(z,w,h,lum,mode),size=Math.min(w,h),r=Math.max(1,Math.round(size*.009));
+ const transition=+$('transition').value/100, texture=+$('texture').value/100, skin=+$('skin').value/100,flat=+$('flatBg').value/100;
+ const foreground=[];for(let i=0;i<z.length;i++)if(mask[i]>.85)foreground.push(z[i]);const fLo=quantile(foreground,.05),fHi=quantile(foreground,.98);if(fHi-fLo>.025){for(let i=0;i<z.length;i++){const local=.35+.65*clamp((z[i]-fLo)/(fHi-fLo));z[i]=z[i]*(1-lift*.65*mask[i])+local*lift*.65*mask[i];}}
+ const near=maskedBlur(z,mask,w,h,r), broad=maskedBlur(z,mask,w,h,Math.max(2,Math.round(size*.032)));
+ const soft=blur(mask,w,h,Math.max(1,Math.round(size*(.003+.018*transition))));
+ const lumSoft=lum&&texture?blur(lum,w,h,Math.max(1,Math.round(size*.009))):null;
+ const obj=new Float32Array(z.length);
+ const useLocal=!!(localDepth&&['scene','photo','animal','foreground'].includes(mode));
+ const ld=useLocal?localDepth:null;
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const i=y*w+x;
+  let body=0,face=0,torso=0;
+  if(ld){
+   const u=(x/(w-1)-ld.box.x)/ld.box.w, v=(y/(h-1)-ld.box.y)/ld.box.h;
+   if(u>=0&&u<=1&&v>=0&&v<=1){
+    body=ld.bodyMask?sampleField(ld.bodyMask,ld.w,ld.h,u,v):sampleField(ld.mask,ld.w,ld.h,u,v);
+    face=ld.faceMask?sampleField(ld.faceMask,ld.w,ld.h,u,v):0;
+    torso=ld.torsoMask?sampleField(ld.torsoMask,ld.w,ld.h,u,v):0;
+   }
+  }
+  const maskMix=clamp(Math.max(soft[i], body*.9));
+  const m=clamp((maskMix-.03)/.9), gate=m*m*(3-2*m);
+  const repaired=z[i]+holes*.8*Math.max(0,near[i]-z[i]);
+  const shape=(1-skin*.65)*repaired+skin*.65*near[i];
+  const macro=clamp(shape*(1-.28*lift)+broad[i]*.28*lift+lift*.18*Math.sqrt(gate));
+  const fine=clamp(z[i]-near[i],-.04,.065)*boost*.82;
+  const detail=lumSoft?clamp(lum[i]-lumSoft[i],-.07,.07)*texture*.10:0;
+  const personLift=body*(.06+.18*lift)+torso*(.04+.06*lift)+face*(.08+.16*boost);
+  const faceFine=face*(Math.max(0,z[i]-near[i])*.36 + Math.max(0,near[i]-broad[i])*.18 + clamp(z[i]-broad[i],-.02,.08)*.24);
+  const shoulderShape=torso*(Math.max(0,z[i]-broad[i])*.14 + .03);
+  const subject=clamp(macro+fine+detail+personLift+faceFine+shoulderShape);
+  let background=(1-bg)*z[i]*(1-flat);
+  if(ld)background*=1-clamp(body*.85+face*.95+torso*.55);
+  obj[i]=clamp(subject*gate+background*(1-gate));
+ }
+ return {height:obj,mask};
+}
+function buildGraphicFromImage(w,h){let c=document.createElement('canvas');canvasImage(c,img,w,h);let p=c.getContext('2d').getImageData(0,0,w,h).data;let lum=new Float32Array(w*h),alpha=new Float32Array(w*h);for(let i=0;i<lum.length;i++){lum[i]=(p[4*i]*.299+p[4*i+1]*.587+p[4*i+2]*.114)/255;alpha[i]=p[4*i+3]/255}let border=quantile(borderVals(lum,w,h),.5),mask=new Float32Array(w*h);for(let i=0;i<mask.length;i++){let contrast=Math.abs(lum[i]-border);mask[i]=clamp((contrast-.08)/.45)*alpha[i]}mask=closeFilter(mask,w,h,Math.max(1,Math.round(Math.min(w,h)*0.02)));mask=blur(mask,w,h,Math.max(1,Math.round(Math.min(w,h)*0.025)));let hill=blur(mask,w,h,Math.max(1,Math.round(Math.min(w,h)*0.06)));let out=Float32Array.from(mask,(v,i)=>clamp(.35*v+.65*Math.sqrt(hill[i])));return {height:out,mask}}
+// Depth-connected background: flood only low-depth pixels connected to the frame.
+function foregroundMask(a,w,h){
+ const z=Float32Array.from(a,v=>clamp($('invert').checked?1-v:v));
+ const low=quantile(z,.12),high=quantile(z,.92),span=Math.max(.05,high-low);
+ const threshold=low+.23*span;
+ const n=w*h,visited=new Uint8Array(n),q=new Int32Array(n);let head=0,tail=0;
+ function add(i){if(!visited[i]&&z[i]<=threshold){visited[i]=1;q[tail++]=i;}}
+ for(let x=0;x<w;x++){add(x);add((h-1)*w+x);}
+ for(let y=0;y<h;y++){add(y*w);add(y*w+w-1);}
+ while(head<tail){const i=q[head++],x=i%w,y=Math.floor(i/w);if(x>0)add(i-1);if(x<w-1)add(i+1);if(y>0)add(i-w);if(y<h-1)add(i+w);}
+ const mask=Float32Array.from(z,(v,i)=>visited[i]?0:1);
+ const smooth=blur(mask,w,h,Math.max(1,Math.round(Math.min(w,h)*.006)));
+ return Float32Array.from(smooth,t=>{t=clamp(t);return t*t*(3-2*t)});
+}
+function foregroundRelief(a,w,h,lum){
+ const mask=foregroundMask(a,w,h),base=sceneRelief(a,w,h,lum),bg=+$('bg').value/100;
+ return Float32Array.from(base,(v,i)=>clamp(v*(1-bg+bg*mask[i])));
+}
+function protectBackground(a,mask,bg){
+ return Float32Array.from(a,(v,i)=>Math.min(v,1-bg+bg*mask[i]));
+}
+// Separate macro shape and geometric residual with normalized foreground convolution.
+function separateVolumeDetail(a,w,h,volume,detail,scale){
+ if(volume===1&&detail===1)return a;
+ const r=Math.max(1,Math.round(Math.min(w,h)*scale/100));
+ const mask=Float32Array.from(a,v=>{const t=clamp(v/.06);return t*t*(3-2*t)});
+ const broad=maskedBlur(a,mask,w,h,r);
+ return Float32Array.from(a,(v,i)=>{
+  if(v<=0)return 0;
+  const gate=mask[i],base=broad[i]*gate,residual=v-base;
+  return clamp(volume*base+detail*residual);
+ });
+}
+function sculptMap(a,w,h){let mode=$('mode').value;if(mode==='raw'||sourceKind==='map'){if($('invert').checked)for(let i=0;i<a.length;i++)a[i]=1-a[i];return a}if(mode==='graphic'&&img)return buildGraphicFromImage(w,h).height;let lum=img?($('shapeTexture').checked?reliefTexture(img,w,h):imageLumData(img,w,h)):null;if(sourceKind==='ai'&&mode==='scene')return sceneRelief(a,w,h,lum);if(sourceKind==='ai'&&mode==='foreground')return foregroundRelief(a,w,h,lum);if(sourceKind==='ai')return buildReliefFromAI(a,w,h,lum).height;if(sourceKind==='gray'){if($('invert').checked)for(let i=0;i<a.length;i++)a[i]=1-a[i];let blurred=blur(a,w,h,Math.max(1,Math.round(Math.min(w,h)*0.02)));for(let i=0;i<a.length;i++)a[i]=clamp(.65*a[i]+.35*blurred[i]);return a}return a}
+let exportField=null;
+function geometryFor(a,W,H,B,D,nx,ny){
+ const N=nx*ny,edge=[];for(let x=0;x<nx;x++)edge.push(x);for(let y=1;y<ny;y++)edge.push(y*nx+nx-1);for(let x=nx-2;x>=0;x--)edge.push((ny-1)*nx+x);for(let y=ny-2;y>0;y--)edge.push(y*nx);
+ const E=edge.length,verts=new Float32Array(3*(N+E+1)),idx=new Uint32Array(6*(nx-1)*(ny-1)+9*E);let vi=0,ii=0;
+ for(let y=0;y<ny;y++)for(let x=0;x<nx;x++){verts[vi++]=W*(x/(nx-1)-.5);verts[vi++]=H*(.5-y/(ny-1));verts[vi++]=B+D*a[y*nx+x]}
+ for(const i of edge){verts[vi++]=verts[3*i];verts[vi++]=verts[3*i+1];verts[vi++]=0}
+ for(let y=0;y<ny-1;y++)for(let x=0;x<nx-1;x++){let i=y*nx+x,j=i+1,k=i+nx,l=k+1;idx.set([i,k,j,j,k,l],ii);ii+=6}
+ for(let j=0;j<E;j++){let q=(j+1)%E,i=edge[j],k=edge[q],b=N+j,c=N+q;idx.set([i,k,b,k,c,b,N+E,b,c],ii);ii+=9}
+ const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(verts,3));g.setIndex(new T.BufferAttribute(idx,1));g.computeVertexNormals();return g;
+}
+function makeMesh(a,W,H,B,D,nx,ny,reset=false){let c=$('heightmap');let ctx=c.getContext('2d');let p=ctx.createImageData(nx,ny);for(let i=0;i<a.length;i++){let v=Math.round(clamp(a[i])*255);p.data.set([v,v,v,255],i*4)}ctx.putImageData(p,0,0);exportField={a,W,H,B,D,nx,ny};renderSculptPreview(a,nx,ny);
+const ratio=Math.min(1,320/Math.max(nx,ny)),px=Math.max(2,Math.round(nx*ratio)),py=Math.max(2,Math.round(ny*ratio));
+let preview=new Float32Array(px*py);for(let y=0;y<py;y++)for(let x=0;x<px;x++){let fx=x*(nx-1)/(px-1),fy=y*(ny-1)/(py-1),ix=Math.floor(fx),iy=Math.floor(fy),jx=Math.min(nx-1,ix+1),jy=Math.min(ny-1,iy+1),u=fx-ix,v=fy-iy;preview[y*px+x]=(1-v)*((1-u)*a[iy*nx+ix]+u*a[iy*nx+jx])+v*((1-u)*a[jy*nx+ix]+u*a[jy*nx+jx]);}
+const g=geometryFor(preview,W,H,B,D,px,py),fullTriangles=2*(nx-1)*(ny-1)+3*(2*nx+2*ny-4);
+if(mesh){scene.remove(mesh);mesh.geometry.dispose();mesh.material.dispose()}mesh=new T.Mesh(g,new T.MeshStandardMaterial({color:parseInt($('material').value,16),roughness:.85,wireframe:wire}));scene.add(mesh);if(reset){let m=Math.max(W,H);camera.position.set(m*.65,-m*.85,m*1.65);controls.target.set(0,0,B+D/2);controls.update()}$('save').disabled=$('map').disabled=false;$('stats').textContent=`${W.toFixed(1)} × ${H.toFixed(1)} × ${(B+D).toFixed(1)} мм (макс.) | ${nx} × ${ny} | ${Math.round(fullTriangles).toLocaleString('ru-RU')} треугольников | предпросмотр ${px} × ${py} | STL ≈ ${(fullTriangles*50/1048576).toFixed(1)} МБ`}
+function build(reset=false){if(!source)return;let W=num('width',1,2000),D=num('depth',.1,100),B=num('base',.1,100),H=num('height',0,2000)||W*source.height/source.width,n=+$('res').value,nx=Math.max(2,Math.round(n*Math.min(1,W/H))),ny=Math.max(2,Math.round(n*Math.min(1,H/W)));let c=$('heightmap');c.width=nx;c.height=ny;canvasImage(c,source,nx,ny);let ctx=c.getContext('2d'),p=ctx.getImageData(0,0,nx,ny),a=new Float32Array(nx*ny);for(let i=0;i<a.length;i++){let k=i*4;a[i]=(p.data[k]*.299+p.data[k+1]*.587+p.data[k+2]*.114)/255}if(sourceKind==='ai'&&rawDepth){let {data,w,h}=rawDepth;let lo=quantile(data,0),hi=quantile(data,1);if(hi>lo){for(let y=0;y<ny;y++)for(let x=0;x<nx;x++){let fx=x*(w-1)/(nx-1),fy=y*(h-1)/(ny-1),ix=Math.floor(fx),iy=Math.floor(fy),jx=Math.min(w-1,ix+1),jy=Math.min(h-1,iy+1),u=fx-ix,v=fy-iy;let d=(1-v)*((1-u)*data[iy*w+ix]+u*data[iy*w+jx])+v*((1-u)*data[jy*w+ix]+u*data[jy*w+jx]);a[y*nx+x]=clamp((d-lo)/(hi-lo))}}}
+ const finalMask=sourceKind==='ai'&&$('mode').value==='foreground'&&$('protectBg').checked?foregroundMask(a,nx,ny):null; a=mergeFaceSurface(mergeLocal(sculptMap(a,nx,ny),nx,ny),nx,ny);if(sourceKind==='ai'&&$('mode').value!=='raw')a=separateVolumeDetail(a,nx,ny,+$('volumeAmount').value/100,+$('detailAmount').value/100,+$('detailRadius').value);for(let j=0;j<+$('smooth').value;j++){let b=a.slice();for(let y=1;y<ny-1;y++)for(let x=1;x<nx-1;x++){let i=y*nx+x;b[i]=(a[i]*4+a[i-1]+a[i+1]+a[i-nx]+a[i+nx])/8}a=b}let lo=Infinity,hi=-Infinity;for(let v of a){lo=Math.min(lo,v);hi=Math.max(hi,v)}let con=num('contrast',.5,3),gam=num('gamma',.3,3),cut=num('cut',0,90)/100,fade=num('fade',0,100);for(let y=0;y<ny;y++)for(let x=0;x<nx;x++){let i=y*nx+x,v=a[i];if($('normalize').checked&&hi-lo>1e-6)v=(v-lo)/(hi-lo);v=toneRelief(v,1/con,gam);if(sourceKind==='ai'&&$('mode').value!=='raw')v=v*(.82+.18*v*v);v=clamp((v-cut)/(1-cut));if(fade){let t=clamp(Math.min(x*W/(nx-1),(nx-1-x)*W/(nx-1),y*H/(ny-1),(ny-1-y)*H/(ny-1))/fade);v*=t*t*(3-2*t)}a[i]=v}if(finalMask)a=protectBackground(a,finalMask,+$('bg').value/100);makeMesh(a,W,H,B,D,nx,ny,reset)}
+$('file').onchange=async()=>{if(busy)return;let f=$('file').files[0];if(!f)return;try{img=await createImageBitmap(f);faceSurface=null;detectedFace=null;autoROI=false;roi=null;localDepth=null;source=null;rawDepth=null;roi=null;localDepth=null;if(mesh){scene.remove(mesh);mesh.geometry.dispose();mesh.material.dispose();mesh=null}let s=Math.min(1,1200/Math.max(img.width,img.height));canvasImage($('photo'),img,Math.max(1,Math.round(img.width*s)),Math.max(1,Math.round(img.height*s)));drawROI();preparePhoto($('photo'),$('preparedPhoto'));$('ai').disabled=$('gray').disabled=false;$('save').disabled=$('map').disabled=true;status('Фото загружено.')}catch(e){status('Не удалось открыть фото: '+e.message)}};
+$('photoPrep').onchange=()=>{if(img&&!busy){preparePhoto($('photo'),$('preparedPhoto'));status('Подготовка изменена. Запустите AI для нового расчёта.')}};
+$('gray').onclick=()=>{sourceKind='gray';source=$('photo');build(true);status('Готово: рельеф по яркости.')};
+$('ai').onclick=async()=>{if(busy||!img)return;busy=true;$('cancelAI').disabled=false;$('ai').disabled=$('gray').disabled=$('file').disabled=$('importMap').disabled=true;$('modelChoice').disabled=$('photoPrep').disabled=true;let stage='загрузка библиотеки';try{status('AI: загрузка библиотеки…');const chosen=$('modelChoice').value; stage='вычисление глубины';status('AI: вычисление глубины…');const blob=await new Promise((resolve,reject)=>preparePhoto($('photo'),$('preparedPhoto')).toBlob(b=>b?resolve(b):reject(new Error('Нет изображения')),'image/png'));const url=URL.createObjectURL(blob);let r;try{r=await runDepth(url,$('modelChoice').value)}finally{URL.revokeObjectURL(url)}localDepth=null;let cropWarning='';if(autoROI){roi=null;autoROI=false;detectedFace=null;drawROI();}if(!roi&&$('autoFace').checked&&$('cropType').value==='human'){status('AI: поиск лица…');try{roi=await findFaceROI();autoROI=!!roi;drawROI();if(!roi)cropWarning='; лицо не найдено — выделите вручную';}catch(e){cropWarning='; автоопределение недоступно: '+(e?.message||String(e));}}if(!roi&&$('cropType').value==='autoObject'){roi=autoDetailFromResult(r);autoROI=!!roi;drawROI();if(!roi)cropWarning='; выраженный участок глубины не найден';}if(roi){stage='локальный расчёт';status('AI: отдельный расчёт выделенного участка…');try{localDepth=await inferCrop()}catch(e){if(e.message==='Расчёт отменён')throw e;cropWarning='; локальный AI не выполнен: '+(e?.message||String(e));}}faceSurface=null;let faceNote='';if($('cropType').value==='human'&&($('autoFace').checked||roi)){status('AI: расчёт 3D-геометрии лица…');try{faceSurface=await detectFaceSurface();faceNote=faceSurface?' + 3D-сетка лица (468 точек)':'; 3D-лицо не найдено';}catch(e){faceNote='; 3D-лицо недоступно: '+(e?.message||String(e));}}stage='построение рельефа';let d=r.depth;if(!d||!d.data||!d.width||!d.height)throw new Error('Нет карты глубины');let vals=Array.from({length:d.width*d.height},(_,i)=>d.data[i*(d.channels||1)]);if(quantile(vals,.99)-quantile(vals,.01)<2)throw new Error('Почти пустая исходная карта глубины. Выберите другую нейросеть.');let c=document.createElement('canvas');c.width=d.width;c.height=d.height;let ctx=c.getContext('2d'),out=ctx.createImageData(d.width,d.height);for(let i=0;i<d.width*d.height;i++){let v=d.data[i*(d.channels||1)];out.data.set([v,v,v,255],i*4)}ctx.putImageData(out,0,0);sourceKind='ai';source=c;rawDepth=null;let t=r.predicted_depth;if(t?.data&&t.dims?.length>=2){let tw=t.dims.at(-1),th=t.dims.at(-2);if(tw*th===t.data.length)rawDepth={data:Float32Array.from(t.data),w:tw,h:th}}build(true);status('AI-барельеф готов: '+chosen+(localDepth?(autoROI?($('cropType').value==='autoObject'?' + автоучасток глубины':' + лицо найдено автоматически'):' + ручное выделение'):'')+cropWarning+faceNote)}catch(e){console.error(e);status('Ошибка AI ('+stage+'): '+(e?.message||String(e)))}finally{busy=false;$('cancelAI').disabled=true;$('modelChoice').disabled=$('photoPrep').disabled=false;$('ai').disabled=$('gray').disabled=$('file').disabled=$('importMap').disabled=false}};
+$('importMap').onclick=()=>$('mapFile').click();$('mapFile').onchange=async()=>{if(busy)return;try{let f=$('mapFile').files[0];if(!f)return;let im=await createImageBitmap(f),c=document.createElement('canvas');canvasImage(c,im,im.width,im.height);sourceKind='map';rawDepth=null;localDepth=null;source=c;if(!img){img=im;canvasImage($('photo'),im,im.width,im.height)}build(true);status('Карта глубины загружена.')}catch(e){status(e.message)}};
+function download(blob,name){let u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
+$('save').onclick=()=>{if(mesh&&exportField){const {a,W,H,B,D,nx,ny}=exportField;const g=geometryFor(a,W,H,B,D,nx,ny);try{let data=new STLExporter().parse(new T.Mesh(g,mesh.material),{binary:true});download(new Blob([data],{type:'application/octet-stream'}),'relief-10.9.stl')}finally{g.dispose()}}};function pngChunk(type,bytes){const out=new Uint8Array(bytes.length+12),dv=new DataView(out.buffer);dv.setUint32(0,bytes.length);for(let i=0;i<4;i++)out[4+i]=type.charCodeAt(i);out.set(bytes,8);let crc=0xffffffff;for(let i=4;i<8+bytes.length;i++){crc^=out[i];for(let j=0;j<8;j++)crc=(crc>>>1)^((crc&1)?0xedb88320:0)}dv.setUint32(8+bytes.length,(crc^0xffffffff)>>>0);return out}
+async function png16(field){const {a,nx,ny}=field,raw=new Uint8Array(ny*(1+2*nx));for(let y=0;y<ny;y++)for(let x=0;x<nx;x++){let v=Math.round(clamp(a[y*nx+x])*65535),i=y*(1+2*nx)+1+2*x;raw[i]=v>>>8;raw[i+1]=v&255}const header=new Uint8Array(13),dv=new DataView(header.buffer);dv.setUint32(0,nx);dv.setUint32(4,ny);header[8]=16;header[9]=0;const compressed=new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());return new Blob([new Uint8Array([137,80,78,71,13,10,26,10]),pngChunk('IHDR',header),pngChunk('IDAT',compressed),pngChunk('IEND',new Uint8Array())],{type:'image/png'})}
+$('map').onclick=async()=>{if(!exportField)return;try{download(await png16(exportField),'depth-10.9-16bit.png')}catch(e){status('Ошибка PNG 16 бит: '+e.message)}};
+for(let id of ['contrast','gamma'])$(id).oninput=()=>$(id+'Val').value=$(id).value;
+for(let id of ['width','height','depth','base','res','smooth','invert','contrast','gamma','cut','fade','normalize','mode','bg','lift','holes','detailBoost','flatBg','skin','transition','texture','volumeAmount','detailAmount','detailRadius','protectBg','shapeTexture'])$(id).onchange=()=>build(id==='width'||id==='height');
+$('material').onchange=()=>{if(mesh)mesh.material.color.setHex(parseInt($('material').value,16))};$('wire').onclick=()=>{wire=!wire;if(mesh)mesh.material.wireframe=wire};
+function view(mode){if(!mesh)return;let b=new T.Box3().setFromObject(mesh),v=b.getSize(new T.Vector3()),m=Math.max(v.x,v.y,v.z),z=v.z/2;controls.target.set(0,0,z);camera.position.set(...(mode==='front'?[0,-m*.0001,m*2.1+z]:mode==='side'?[0,-m*2.1,z]:[m*.65,-m*.85,m*1.65]));controls.update()}for(let id of ['front','side','iso'])$(id).onclick=()=>view(id);
+for(const id of ['bg','lift','detailBoost','holes','flatBg','skin','transition','texture'])$(id).oninput=()=>$(id+'Val').value=$(id).value+'%';
+$('reset').onclick=()=>{for(let [id,v] of Object.entries({faceGeometry:45,mode:'foreground',bg:100,lift:100,detailBoost:100,holes:100,flatBg:100,skin:35,transition:55,texture:0,width:150,depth:14,base:3,res:768,smooth:1,height:0,contrast:1,gamma:1,cut:0,fade:2,material:'c6a17c'}))$(id).value=v;$('invert').checked=false;$('normalize').checked=true;$('faceGeometryVal').value=$('faceGeometry').value+'%';$('contrastVal').value=$('contrast').value;$('gammaVal').value=$('gamma').value;for(const id of ['bg','lift','detailBoost','holes','flatBg','skin','transition','texture'])$(id+'Val').value=$(id).value+'%';build(true)};
+</script></html>
