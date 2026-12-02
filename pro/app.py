@@ -9,6 +9,7 @@ from pathlib import Path
 from geometry import normalize, mesh, stl, png16, separate_volume_detail, foreground_mask, apply_background
 
 from segmentation import saliency_mask
+from multiscale import fuse_depth
 
 app=FastAPI(title="Relief AI Pro")
 Image.MAX_IMAGE_PIXELS=24_000_000
@@ -77,7 +78,7 @@ def health():
     return {"device_requested":os.getenv("RELIEF_DEVICE","cpu"),"model_loaded":session is not None}
 
 @app.post("/api/relief")
-def generate(file:UploadFile=File(...),width:float=Form(150,ge=10,le=1000),relief:float=Form(8,gt=0,le=50),base:float=Form(3,gt=0,le=50),resolution:int=Form(768,ge=128,le=1536),preparation:Literal['original','clay']=Form('original'),volume:float=Form(100,ge=0,le=200),detail:float=Form(100,ge=0,le=250),detail_scale:float=Form(2,ge=1,le=6),background_mode:Literal['keep','remove']=Form('keep'),background:float=Form(100,ge=0,le=100),background_method:Literal['depth','neural']=Form('depth')):
+def generate(file:UploadFile=File(...),width:float=Form(150,ge=10,le=1000),relief:float=Form(8,gt=0,le=50),base:float=Form(3,gt=0,le=50),resolution:int=Form(768,ge=128,le=1536),preparation:Literal['original','clay']=Form('original'),volume:float=Form(100,ge=0,le=200),detail:float=Form(100,ge=0,le=250),detail_scale:float=Form(2,ge=1,le=6),background_mode:Literal['keep','remove']=Form('keep'),background:float=Form(100,ge=0,le=100),background_method:Literal['depth','neural']=Form('depth'),depth_mode:Literal['single','multiscale']=Form('single')):
     if not lock.acquire(blocking=False): raise HTTPException(503,"Processor busy")
     try:
         data=file.file.read(25*1024*1024+1)
@@ -91,6 +92,8 @@ def generate(file:UploadFile=File(...),width:float=Form(150,ge=10,le=1000),relie
         if not 10<=height<=2000: raise HTTPException(422,"Height outside supported range")
         prepared=prepare_photo(image,preparation)
         raw=depth(prepared)
+        if depth_mode=='multiscale':
+            raw=fuse_depth(prepared,depth,raw)
         mask=None
         if background_mode=='remove':
             mask=saliency_mask(image,segmentation_model(),raw.shape) if background_method=='neural' else foreground_mask(raw)
