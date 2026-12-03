@@ -42,6 +42,7 @@ def main():
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ["TRANSFORMERS_OFFLINE"] = "1"
     os.environ["RELIEF_SDXL_MODEL"] = str(args.model.resolve())
+    os.environ["RELIEF_SDXL_MANIFEST"] = str(args.manifest.resolve())
     verify(args.model, json.loads(args.manifest.read_text()))
     import torch
     if not torch.cuda.is_available():
