@@ -12,7 +12,13 @@ def inventory(root):
     root = Path(root)
     if not (root / "model_index.json").is_file():
         raise RuntimeError("Missing local model_index.json")
-    files = sorted(p for p in root.rglob("*") if p.is_file())
+    entries = sorted(root.rglob("*"))
+    for p in entries:
+        if p.is_symlink():
+            raise RuntimeError("Symbolic links forbidden in model snapshot")
+        if not (p.is_file() or p.is_dir()):
+            raise RuntimeError("Non-regular model snapshot entry")
+    files = [p for p in entries if p.is_file()]
     if not any(p.suffix == ".safetensors" for p in files):
         raise RuntimeError("Missing safetensors weights")
     result = {}
