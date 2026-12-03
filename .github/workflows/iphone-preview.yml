@@ -119,3 +119,20 @@ jobs:
             console.log('Real DA3 inference, WebGL preview and binary STL:',count,'triangles. Physical iPhone not tested.');
           } finally {await browser.close();}
           JS
+
+  preview-package:
+    needs: [webkit, da3-webkit]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package only the isolated public HTML
+        run: |
+          mkdir -p preview/da3/10.8
+          cp da3/10.8/index.html preview/da3/10.8/index.html
+          sha256sum preview/da3/10.8/index.html > preview/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: relief-10.8-preview-${{ github.sha }}
+          path: preview/
+          if-no-files-found: error
+          retention-days: 7
