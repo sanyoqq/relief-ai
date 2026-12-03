@@ -80,17 +80,20 @@ def mesh(d,width,height,relief,base,resolution):
     nx=max(2,round(resolution*w/max(w,h)))
     ny=max(2,round(resolution*h/max(w,h)))
     z=np.clip(np.asarray(Image.fromarray(d.astype(np.float32)).resize((nx,ny),Image.Resampling.BILINEAR)),0,1)
-    x,y=np.meshgrid(np.linspace(-width/2,width/2,nx),np.linspace(height/2,-height/2,ny))
-    top=np.stack((x,y,base+relief*z),axis=-1).reshape(-1,3)
-    edge=np.array(list(range(nx))+[j*nx+nx-1 for j in range(1,ny)]+list(range(nx*ny-2,nx*(ny-1)-1,-1))+[j*nx for j in range(ny-2,0,-1)])
+    top=np.empty((ny,nx,3),dtype=np.float32)
+    top[:,:,0]=np.linspace(-width/2,width/2,nx,dtype=np.float32)[None,:]
+    top[:,:,1]=np.linspace(height/2,-height/2,ny,dtype=np.float32)[:,None]
+    top[:,:,2]=base+relief*z
+    top=top.reshape(-1,3)
+    edge=np.array(list(range(nx))+[j*nx+nx-1 for j in range(1,ny)]+list(range(nx*ny-2,nx*(ny-1)-1,-1))+[j*nx for j in range(ny-2,0,-1)],dtype=np.int32)
     n=len(top); e=len(edge)
     bottom=top[edge].copy();bottom[:,2]=0
-    vertices=np.concatenate((top,bottom,[[0,0,0]])).astype(np.float32)
-    i=(np.arange(ny-1)[:,None]*nx+np.arange(nx-1)).ravel()
+    vertices=np.concatenate((top,bottom,np.zeros((1,3),dtype=np.float32)))
+    i=(np.arange(ny-1,dtype=np.int32)[:,None]*nx+np.arange(nx-1,dtype=np.int32)).ravel()
     f1=np.stack((i,i+nx,i+1),axis=1)
     f2=np.stack((i+1,i+nx,i+nx+1),axis=1)
-    j=np.arange(e); k=(j+1)%e
-    faces=np.concatenate((f1,f2,np.stack((edge,edge[k],n+j),1),np.stack((edge[k],n+k,n+j),1),np.stack((np.full(e,n+e),n+j,n+k),1))).astype(np.int32)
+    j=np.arange(e,dtype=np.int32); k=(j+1)%e
+    faces=np.concatenate((f1,f2,np.stack((edge,edge[k],n+j),1),np.stack((edge[k],n+k,n+j),1),np.stack((np.full(e,n+e,dtype=np.int32),n+j,n+k),1)))
     return vertices,faces,z
 
 def write_stl(v,f,out):
