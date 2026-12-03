@@ -50,6 +50,15 @@ jobs:
           with zipfile.ZipFile(buf) as archive:
               assert archive.read("relief.stl")==stl(lv,lf)
           print("Multi-chunk streaming ZIP STL equivalence passed")
+          # A coarse square neural map must not force a square CNC grid.
+          for width,height,expected in [(150,300,(128,64)),(300,150,(64,128))]:
+              cv,cf,cz=mesh(np.ones((8,8),dtype=np.float32),width,height,8,3,128)
+              assert cz.shape==expected
+              assert np.allclose(np.ptp(cv,axis=0),[width,height,11])
+              dx=width/(cz.shape[1]-1)
+              dy=height/(cz.shape[0]-1)
+              assert abs(dx/dy-1)<.02
+          print('Physical aspect ratio CNC sampling passed')
           assert png16(z)[24]==16
           field=np.zeros((80,80),dtype=np.float32)
           field[10:70,10:70]=.5
