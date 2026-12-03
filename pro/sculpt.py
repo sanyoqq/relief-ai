@@ -38,8 +38,8 @@ def sculpt(image, strength=.30, seed=42, runner=None):
     canvas.paste(image.convert("RGB").resize((nw,nh),Image.Resampling.LANCZOS),(x,y))
     args=dict(prompt="Front-facing monochrome ivory bas-relief sculpture of the exact source photograph, preserve identity, pose, anatomy, composition, eyes, hair, fur and fine carved details, soft even illumination, realistic sculptural volume",negative_prompt="changed identity, extra limbs, extra eyes, altered pose, different composition, flat drawing, harsh shadows, text, frame",image=canvas,strength=strength,num_inference_steps=30,guidance_scale=5.0)
     if runner is None:
-        import torch
         runner=pipeline()
+        import torch
         args["generator"]=torch.Generator(device="cpu").manual_seed(seed)
     result=runner(**args).images[0]
     if result.size!=(cw,ch): raise RuntimeError("Unexpected SDXL dimensions")
