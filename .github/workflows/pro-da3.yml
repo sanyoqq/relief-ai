@@ -143,6 +143,15 @@ jobs:
                           raise AssertionError('CUDA fallback accepted')
                       assert server.session is None
                   assert factory.call_count==2
+              with patch.dict('os.environ',{'RELIEF_DEVICE':'cdua'}), patch.object(ort,'InferenceSession') as factory:
+                  try:
+                      server.model()
+                  except RuntimeError as exc:
+                      assert 'RELIEF_DEVICE must be cpu or cuda' in str(exc)
+                  else:
+                      raise AssertionError('Invalid device accepted')
+                  assert server.session is None
+                  factory.assert_not_called()
           finally:
               server.session=saved
           PY
