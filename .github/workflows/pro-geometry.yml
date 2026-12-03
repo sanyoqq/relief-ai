@@ -112,7 +112,20 @@ jobs:
           for size in [(1000,1),(1,1000)]:
               depth=api.depth(Image.new('RGB',size))
               assert depth.size==8 and np.isfinite(depth).all()
+          class InvalidDepth(CoarseDepth):
+              def run(self,names,feed):
+                  return [np.full((1,8,8),self.value,dtype=np.float32)]
+          for value in [np.nan,np.inf,-np.inf]:
+              api.session=InvalidDepth()
+              api.session.value=value
+              try:
+                  api.depth(Image.new('RGB',(80,80)))
+              except RuntimeError as exc:
+                  assert 'Invalid DA3 depth output' in str(exc)
+              else:
+                  raise AssertionError('Nonfinite DA3 output accepted')
           api.session=None
+          print('Nonfinite DA3 predictions rejected')
           print('Coarse DA3 crop remains nonempty for thin images')
           print('Closed mesh, oriented triangles, dimensions, STL and PNG16 passed')
           PY
