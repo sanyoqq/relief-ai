@@ -9,6 +9,15 @@ def pipeline():
     if _pipeline is None:
         path=Path(os.environ["RELIEF_SDXL_MODEL"]).resolve()
         if not (path/"model_index.json").is_file(): raise RuntimeError("Local SDXL directory required")
+        # Approval is supplied by the local operator, never by an API request.
+        from sdxl_preflight import verify
+        import json
+        manifest = os.getenv("RELIEF_SDXL_MANIFEST")
+        if not manifest:
+            raise RuntimeError("Independently approved SDXL manifest required")
+        verify(path, json.loads(Path(manifest).read_text(encoding="utf-8")))
+        os.environ["HF_HUB_OFFLINE"] = "1"
+        os.environ["TRANSFORMERS_OFFLINE"] = "1"
         import torch
         from diffusers import StableDiffusionXLImg2ImgPipeline
         if not torch.cuda.is_available(): raise RuntimeError("CUDA GPU required for SDXL")
