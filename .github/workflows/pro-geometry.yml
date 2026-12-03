@@ -102,5 +102,17 @@ jobs:
           else:
               raise AssertionError('Flat segmentation accepted')
           print('Local segmentation contract, foreground, background and flat-mask rejection passed')
+          import app as api
+          class CoarseDepth:
+              def get_inputs(self):
+                  return [SimpleNamespace(name='input',type='tensor(uint8)')]
+              def run(self,names,feed):
+                  return [np.arange(64,dtype=np.float32).reshape(1,8,8)]
+          api.session=CoarseDepth()
+          for size in [(1000,1),(1,1000)]:
+              depth=api.depth(Image.new('RGB',size))
+              assert depth.size==8 and np.isfinite(depth).all()
+          api.session=None
+          print('Coarse DA3 crop remains nonempty for thin images')
           print('Closed mesh, oriented triangles, dimensions, STL and PNG16 passed')
           PY
