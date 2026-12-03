@@ -386,9 +386,9 @@ $('gray').onclick=()=>{sourceKind='gray';source=$('photo');build(true);status('�
 $('ai').onclick=async()=>{if(busy||!img)return;busy=true;$('cancelAI').disabled=false;$('ai').disabled=$('gray').disabled=$('file').disabled=$('importMap').disabled=true;$('modelChoice').disabled=$('photoPrep').disabled=true;let stage='загрузка библиотеки';try{status('AI: загрузка библиотеки…');const chosen=$('modelChoice').value; stage='вычисление глубины';status('AI: вычисление глубины…');const blob=await new Promise((resolve,reject)=>preparePhoto($('photo'),$('preparedPhoto')).toBlob(b=>b?resolve(b):reject(new Error('Нет изображения')),'image/png'));const url=URL.createObjectURL(blob);let r;try{r=await runDepth(url,$('modelChoice').value)}finally{URL.revokeObjectURL(url)}localDepth=null;let cropWarning='';if(autoROI){roi=null;autoROI=false;detectedFace=null;drawROI();}if(!roi&&$('autoFace').checked&&$('cropType').value==='human'){status('AI: поиск лица…');try{roi=await findFaceROI();autoROI=!!roi;drawROI();if(!roi)cropWarning='; лицо не найдено — выделите вручную';}catch(e){cropWarning='; автоопределение недоступно: '+(e?.message||String(e));}}if(roi){stage='локальный расчёт';status('AI: отдельный расчёт выделенного участка…');try{localDepth=await inferCrop()}catch(e){if(e.message==='Расчёт отменён')throw e;cropWarning='; локальный AI не выполнен: '+(e?.message||String(e));}}faceSurface=null;let faceNote='';if($('cropType').value==='human'&&($('autoFace').checked||roi)){status('AI: расчёт 3D-геометрии лица…');try{faceSurface=await detectFaceSurface();faceNote=faceSurface?' + 3D-сетка лица (468 точек)':'; 3D-лицо не найдено';}catch(e){faceNote='; 3D-лицо недоступно: '+(e?.message||String(e));}}stage='построение рельефа';let d=r.depth;if(!d||!d.data||!d.width||!d.height)throw new Error('Нет карты глубины');let vals=Array.from({length:d.width*d.height},(_,i)=>d.data[i*(d.channels||1)]);if(quantile(vals,.99)-quantile(vals,.01)<2)throw new Error('Почти пустая исходная карта глубины. Выберите другую нейросеть.');let c=document.createElement('canvas');c.width=d.width;c.height=d.height;let ctx=c.getContext('2d'),out=ctx.createImageData(d.width,d.height);for(let i=0;i<d.width*d.height;i++){let v=d.data[i*(d.channels||1)];out.data.set([v,v,v,255],i*4)}ctx.putImageData(out,0,0);sourceKind='ai';source=c;rawDepth=null;let t=r.predicted_depth;if(t?.data&&t.dims?.length>=2){let tw=t.dims.at(-1),th=t.dims.at(-2);if(tw*th===t.data.length)rawDepth={data:Float32Array.from(t.data),w:tw,h:th}}build(true);status('AI-барельеф готов: '+chosen+(localDepth?(autoROI?' + лицо найдено автоматически':' + ручное выделение'):'')+cropWarning+faceNote)}catch(e){console.error(e);status('Ошибка AI ('+stage+'): '+(e?.message||String(e)))}finally{busy=false;$('cancelAI').disabled=true;$('modelChoice').disabled=$('photoPrep').disabled=false;$('ai').disabled=$('gray').disabled=$('file').disabled=$('importMap').disabled=false}};
 $('importMap').onclick=()=>$('mapFile').click();$('mapFile').onchange=async()=>{if(busy)return;try{let f=$('mapFile').files[0];if(!f)return;let im=await createImageBitmap(f),c=document.createElement('canvas');canvasImage(c,im,im.width,im.height);sourceKind='map';rawDepth=null;localDepth=null;source=c;if(!img){img=im;canvasImage($('photo'),im,im.width,im.height)}build(true);status('Карта глубины загружена.')}catch(e){status(e.message)}};
 function download(blob,name){let u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
-$('save').onclick=()=>{if(mesh&&exportField){const {a,W,H,B,D,nx,ny}=exportField;const g=geometryFor(a,W,H,B,D,nx,ny);try{let data=new STLExporter().parse(new T.Mesh(g,mesh.material),{binary:true});download(new Blob([data],{type:'application/octet-stream'}),'relief-marble-'+($('abStatus').textContent.endsWith('B')?'B':'A')+'.stl')}finally{g.dispose()}}};function pngChunk(type,bytes){const out=new Uint8Array(bytes.length+12),dv=new DataView(out.buffer);dv.setUint32(0,bytes.length);for(let i=0;i<4;i++)out[4+i]=type.charCodeAt(i);out.set(bytes,8);let crc=0xffffffff;for(let i=4;i<8+bytes.length;i++){crc^=out[i];for(let j=0;j<8;j++)crc=(crc>>>1)^((crc&1)?0xedb88320:0)}dv.setUint32(8+bytes.length,(crc^0xffffffff)>>>0);return out}
+$('save').onclick=()=>{if(mesh&&exportField){const {a,W,H,B,D,nx,ny}=exportField;const g=geometryFor(a,W,H,B,D,nx,ny);try{let data=new STLExporter().parse(new T.Mesh(g,mesh.material),{binary:true});download(new Blob([data],{type:'application/octet-stream'}),'relief-marble-'+(abActive||'single')+'.stl')}finally{g.dispose()}}};function pngChunk(type,bytes){const out=new Uint8Array(bytes.length+12),dv=new DataView(out.buffer);dv.setUint32(0,bytes.length);for(let i=0;i<4;i++)out[4+i]=type.charCodeAt(i);out.set(bytes,8);let crc=0xffffffff;for(let i=4;i<8+bytes.length;i++){crc^=out[i];for(let j=0;j<8;j++)crc=(crc>>>1)^((crc&1)?0xedb88320:0)}dv.setUint32(8+bytes.length,(crc^0xffffffff)>>>0);return out}
 async function png16(field){const {a,nx,ny}=field,raw=new Uint8Array(ny*(1+2*nx));for(let y=0;y<ny;y++)for(let x=0;x<nx;x++){let v=Math.round(clamp(a[y*nx+x])*65535),i=y*(1+2*nx)+1+2*x;raw[i]=v>>>8;raw[i+1]=v&255}const header=new Uint8Array(13),dv=new DataView(header.buffer);dv.setUint32(0,nx);dv.setUint32(4,ny);header[8]=16;header[9]=0;const compressed=new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());return new Blob([new Uint8Array([137,80,78,71,13,10,26,10]),pngChunk('IHDR',header),pngChunk('IDAT',compressed),pngChunk('IEND',new Uint8Array())],{type:'image/png'})}
-$('map').onclick=async()=>{if(!exportField)return;try{download(await png16(exportField),'depth-marble-'+($('abStatus').textContent.endsWith('B')?'B':'A')+'-16bit.png')}catch(e){status('Ошибка PNG 16 бит: '+e.message)}};
+$('map').onclick=async()=>{if(!exportField)return;try{download(await png16(exportField),'depth-marble-'+(abActive||'single')+'-16bit.png')}catch(e){status('Ошибка PNG 16 бит: '+e.message)}};
 for(let id of ['contrast','gamma'])$(id).oninput=()=>$(id+'Val').value=$(id).value;
 for(let id of ['width','height','depth','base','res','smooth','invert','contrast','gamma','cut','fade','normalize','mode','bg','lift','holes','detailBoost','flatBg','skin','transition','texture','volumeAmount','detailAmount','detailRadius','protectBg','shapeTexture'])$(id).onchange=()=>build(id==='width'||id==='height');
 $('material').onchange=()=>{if(mesh)mesh.material.color.setHex(parseInt($('material').value,16))};$('wire').onclick=()=>{wire=!wire;if(mesh)mesh.material.wireframe=wire};
@@ -400,20 +400,25 @@ const panel=document.createElement('div');
 panel.innerHTML='<h2>Marble A/B</h2><label>Исходное фото A<input id="abA" type="file" accept="image/*"></label><label>Мраморное фото B<input id="abB" type="file" accept="image/*"></label><button id="abRun">Рассчитать A и B (DA3)</button><div class="toolbar"><button id="abShowA">A</button><button id="abShowB">B</button></div><div style="display:flex;gap:8px"><canvas id="abMapA" style="width:48%"></canvas><canvas id="abMapB" style="width:48%"></canvas></div><p id="abStatus"></p>';
 document.querySelector('section').prepend(panel);
 const results={};
+let abActive=null;
+function clearAB(){delete results.A;delete results.B;abActive=null;exportField=null;source=null;for(const k of ['A','B']){const c=$('abMap'+k);c.width=1;c.height=1;$('abShow'+k).disabled=true;}if(mesh){scene.remove(mesh);mesh.geometry.dispose();mesh.material.dispose();mesh=null;}$('save').disabled=$('map').disabled=true;}
+for(const k of ['A','B'])$('abShow'+k).disabled=true;
 const settings=[...document.querySelectorAll('aside input:not([type=file]),aside select')];
-function showAB(key){const f=results[key];if(!f||busy)return;source=null;makeMesh(f.a,f.W,f.H,f.B,f.D,f.nx,f.ny,false);$('abStatus').textContent='Результат '+key;}
+function showAB(key){const f=results[key];if(!f||!results.A||!results.B||busy)return;abActive=key;source=null;makeMesh(f.a,f.W,f.H,f.B,f.D,f.nx,f.ny,false);$('abStatus').textContent='Результат '+key;}
 $('abShowA').onclick=()=>showAB('A');$('abShowB').onclick=()=>showAB('B');
 $('abRun').onclick=async()=>{
  if(busy)return;
  const files=[$('abA').files[0],$('abB').files[0]];
  if(files.some(f=>!f)){$('abStatus').textContent='Выберите оба фото';return;}
- $('abRun').disabled=true;delete results.A;delete results.B;
+ $('abRun').disabled=true;clearAB();
  const controlsAB=[...document.querySelectorAll('aside input,aside select,aside button,#abA,#abB')],old=controlsAB.map(e=>e.disabled);
  const lock=()=>controlsAB.forEach(e=>e.disabled=true);
  lock();
  try{
  $('modelChoice').value='da3';$('autoFace').checked=false;
  const first=await createImageBitmap(files[0]);const aspect=first.height/first.width;first.close();
+ const second=await createImageBitmap(files[1]);const aspectB=second.height/second.width;second.close();
+ if(Math.abs(aspectB/aspect-1)>0.02)throw Error('Пропорции фото отличаются более чем на 2%. Обрежьте изображения одинаково.');
  $('height').value=String(num('height',0,2000)||num('width',1,2000)*aspect);
  const snapshot=settings.map(e=>[e,e.value,e.checked]);
  for(let i=0;i<2;i++){
@@ -427,7 +432,7 @@ $('abRun').onclick=async()=>{
  canvasImage($('abMap'+key),$('heightmap'),exportField.nx,exportField.ny);
  }
  showAB('A');
- }catch(e){$('abStatus').textContent='Ошибка A/B: '+e.message;}
- finally{controlsAB.forEach((e,i)=>e.disabled=old[i]);$('abRun').disabled=false;if(exportField){$('save').disabled=false;$('map').disabled=false;}}
+ }catch(e){clearAB();$('abStatus').textContent='Ошибка A/B: '+e.message;}
+ finally{controlsAB.forEach((e,i)=>e.disabled=old[i]);$('abRun').disabled=false;const ready=!!(results.A&&results.B&&exportField);$('save').disabled=$('map').disabled=!ready;for(const k of ['A','B'])$('abShow'+k).disabled=!ready;}
 };
 </script></html>
