@@ -95,7 +95,7 @@ def health():
     return {"device_requested":os.getenv("RELIEF_DEVICE","cpu"),"model_loaded":session is not None}
 
 @app.post("/api/relief")
-def generate(file:UploadFile=File(...),width:float=Form(150,ge=10,le=1000),relief:float=Form(8,gt=0,le=50),base:float=Form(3,gt=0,le=50),resolution:int=Form(768,ge=128,le=1536),preparation:Literal['original','clay','generative','external']=Form('original'),prepared_file:UploadFile|None=File(None),sculpt_strength:float=Form(.30,ge=.15,le=.45),compare_original:bool=Form(False),volume:float=Form(100,ge=0,le=200),detail:float=Form(100,ge=0,le=250),detail_scale:float=Form(2,ge=1,le=6),background_mode:Literal['keep','remove']=Form('keep'),background:float=Form(100,ge=0,le=100),background_method:Literal['depth','neural']=Form('depth'),depth_ensemble:Literal['single','mirror']=Form('single'),depth_padding:Literal['neutral','edge']=Form('neutral'),foreground_range:Literal['global','subject']=Form('global')):
+def generate(file:UploadFile=File(...),width:float=Form(150,ge=10,le=1000),relief:float=Form(8,gt=0,le=50),base:float=Form(3,gt=0,le=50),resolution:int=Form(768,ge=128,le=1536),preparation:Literal['original','clay','generative','external']=Form('original'),prepared_file:UploadFile|None=File(None),sculpt_strength:float=Form(.30,ge=.15,le=.45),sculpt_seed:int=Form(42,ge=0,le=4294967295),compare_original:bool=Form(False),volume:float=Form(100,ge=0,le=200),detail:float=Form(100,ge=0,le=250),detail_scale:float=Form(2,ge=1,le=6),background_mode:Literal['keep','remove']=Form('keep'),background:float=Form(100,ge=0,le=100),background_method:Literal['depth','neural']=Form('depth'),depth_ensemble:Literal['single','mirror']=Form('single'),depth_padding:Literal['neutral','edge']=Form('neutral'),foreground_range:Literal['global','subject']=Form('global')):
     if not lock.acquire(blocking=False): raise HTTPException(503,"Processor busy")
     try:
         data=file.file.read(25*1024*1024+1)
@@ -119,7 +119,7 @@ def generate(file:UploadFile=File(...),width:float=Form(150,ge=10,le=1000),relie
             if abs((prepared.width/prepared.height)/(image.width/image.height)-1)>.02:
                 raise HTTPException(422,"Prepared image must match original aspect ratio within 2 percent")
         elif preparation=='generative':
-            prepared=sculpt(image,strength=sculpt_strength)
+            prepared=sculpt(image,strength=sculpt_strength,seed=sculpt_seed)
         else:
             prepared=prepare_photo(image,preparation)
         def process(source):
