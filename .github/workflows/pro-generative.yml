@@ -1,0 +1,43 @@
+name: Generative preparation contract
+on:
+  pull_request:
+    paths: ['pro/**','.github/workflows/pro-generative.yml']
+  push:
+    branches: ['experiment/11.1-generative']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install Pillow
+      - working-directory: pro
+        run: |
+          python - <<'PY'
+          from PIL import Image
+          from types import SimpleNamespace
+          from sculpt import sculpt
+          calls=[]
+          def fake(**kwargs):
+              calls.append(kwargs)
+              return SimpleNamespace(images=[kwargs['image'].copy()])
+          for size in [(240,320),(320,240),(1600,2400)]:
+              out=sculpt(Image.new('RGB',size,'red'),runner=fake)
+              assert abs(out.width/out.height-size[0]/size[1])<.01
+              assert calls[-1]['image'].width%64==0
+              assert calls[-1]['image'].height%64==0
+              assert out.getpixel((0,0))==(255,0,0)
+          assert len(calls)==3
+          try:
+              sculpt(Image.new('RGB',(240,320)),strength=.9,runner=fake)
+          except ValueError: pass
+          else: raise AssertionError('strength not validated')
+          print('Contract only: no real SDXL inference or quality claim')
+          PY
