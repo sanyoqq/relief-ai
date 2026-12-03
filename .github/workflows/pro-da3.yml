@@ -1,0 +1,157 @@
+name: Pro DA3 CPU end-to-end
+on:
+  pull_request:
+    paths: ['pro/**','.github/workflows/pro-da3.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      RELIEF_DEVICE: cpu
+      RELIEF_MODEL: /tmp/da3_small.onnx
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r pro/requirements.txt onnxruntime==1.22.0 httpx==0.28.1
+      - name: Fetch pinned public model
+        run: curl --fail --location --retry 3 'https://huggingface.co/zerochocobo/DepthAnything3_ONNX/resolve/42d55167e034b58130643c159f2e537288e88367/da3_small.onnx' -o "$RELIEF_MODEL"
+      - name: Test actual inference via multipart API
+        working-directory: pro
+        run: |
+          python - <<'PY'
+          import io, zipfile, struct, time
+          import numpy as np
+          from PIL import Image, ImageDraw
+          from fastapi.testclient import TestClient
+          from app import app
+          im=Image.new('RGB',(240,320),'#777777')
+          draw=ImageDraw.Draw(im)
+          for r in range(90,0,-1):
+              q=int(230-r)
+              draw.ellipse((120-r,160-r,120+r,160+r),fill=(q,q,q))
+          raw=io.BytesIO()
+          im.save(raw,format='PNG')
+          c=TestClient(app)
+          start=time.monotonic()
+          res=c.post('/api/relief',files={'file':('synthetic.png',raw.getvalue(),'image/png')},data={'width':150,'resolution':128})
+          assert res.status_code==200,res.text[:1000]
+          with zipfile.ZipFile(io.BytesIO(res.content)) as z:
+              png=z.read('depth-16bit.png')
+              stl=z.read('relief.stl')
+              assert png[24]==16
+              d=np.asarray(Image.open(io.BytesIO(png)))
+              assert d.shape==(128,96),d.shape
+              assert np.ptp(d.astype(np.int32))>1000
+              faces=struct.unpack_from('<I',stl,80)[0]
+              assert faces>100 and len(stl)==84+50*faces
+              rec=np.frombuffer(stl,offset=84,dtype=[('n','<f4',(3,)),('v','<f4',(3,3)),('a','<u2')])
+              assert np.isfinite(rec['v']).all()
+              assert np.allclose(np.ptp(rec['v'].reshape(-1,3),axis=0)[:2],[150,200])
+              print('DA3 CPU: faces=',faces,'depth range=',int(d.min()),int(d.max()),'seconds=',round(time.monotonic()-start,2))
+          clay=c.post('/api/relief',files={'file':('synthetic.png',raw.getvalue(),'image/png')},data={'width':150,'resolution':128,'preparation':'clay'})
+          assert clay.status_code==200,clay.text[:1000]
+          with zipfile.ZipFile(io.BytesIO(clay.content)) as z:
+              prepared=np.asarray(Image.open(io.BytesIO(z.read('prepared-photo.png'))))
+              assert prepared.shape==(320,240,3)
+              assert np.array_equal(prepared[:,:,0],prepared[:,:,1]) and np.array_equal(prepared[:,:,1],prepared[:,:,2])
+              assert not np.array_equal(prepared,np.asarray(im))
+              new=np.asarray(Image.open(io.BytesIO(z.read('depth-16bit.png'))))
+              assert new.shape==d.shape and np.ptp(new.astype(np.int32))>1000
+              delta=float(np.mean(np.abs(new.astype(np.float32)-d.astype(np.float32)))/65535)
+              assert delta>0,'Preparation did not affect depth'
+              print('Clay vs original normalized depth MAE:',delta)
+          def background_case(mode,strength):
+              response=c.post('/api/relief',files={'file':('synthetic.png',raw.getvalue(),'image/png')},data={'width':150,'resolution':128,'background_mode':mode,'background':strength})
+              assert response.status_code==200,response.text[:1000]
+              with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+                  field=np.asarray(Image.open(io.BytesIO(archive.read('depth-16bit.png')))).astype(np.int32)
+                  mask=np.asarray(Image.open(io.BytesIO(archive.read('foreground-mask.png')))) if 'foreground-mask.png' in archive.namelist() else None
+                  binary=archive.read('relief.stl')
+                  assert len(binary)==84+50*struct.unpack_from('<I',binary,80)[0]
+                  return field,mask
+          kept,mask=background_case('keep',100)
+          assert mask is None and np.array_equal(kept,d),'Keep mode changed baseline'
+          bypass,mask=background_case('remove',0)
+          assert mask is not None and np.array_equal(bypass,kept),'Zero strength changed depth'
+          removed,mask=background_case('remove',100)
+          assert mask is not None and np.count_nonzero(mask==0)>0
+          assert np.all(removed<=kept+1)
+          assert removed.sum()<kept.sum(),'Removal did not lower background'
+          assert removed.max()>1000,'Foreground vanished'
+          partial,_=background_case('remove',50)
+          assert np.all(partial>=removed-1) and np.all(partial<=kept+1)
+          invalid=c.post('/api/relief',files={'file':('synthetic.png',raw.getvalue(),'image/png')},data={'background_mode':'invalid'})
+          assert invalid.status_code==422
+          print('Background keep/remove, 0/50/100 strength and invalid mode passed; mean reduction:',float(np.mean(kept-removed))/65535)
+          from app import depth
+          from PIL import ImageOps
+          a=depth(im,mirrored=True)
+          b=depth(ImageOps.mirror(im),mirrored=True)[:,::-1]
+          assert np.allclose(a,b,atol=1e-6),'Mirror ensemble not equivariant'
+          ensemble=c.post('/api/relief',files={'file':('synthetic.png',raw.getvalue(),'image/png')},data={'resolution':128,'depth_ensemble':'mirror'})
+          assert ensemble.status_code==200,ensemble.text[:1000]
+          with zipfile.ZipFile(io.BytesIO(ensemble.content)) as archive:
+              p=archive.read('depth-16bit.png')
+              e=np.asarray(Image.open(io.BytesIO(p)))
+              assert p[24]==16 and e.shape==d.shape and np.ptp(e.astype(np.int32))>1000
+              print('Mirror ensemble depth delta:',float(np.mean(np.abs(e.astype(np.float32)-d.astype(np.float32)))/65535))
+          edge=c.post('/api/relief',files={'file':('synthetic.png',raw.getvalue(),'image/png')},data={'resolution':128,'depth_padding':'edge'})
+          assert edge.status_code==200,edge.text[:1000]
+          with zipfile.ZipFile(io.BytesIO(edge.content)) as archive:
+              p=archive.read('depth-16bit.png')
+              ed=np.asarray(Image.open(io.BytesIO(p)))
+              assert p[24]==16 and ed.shape==d.shape and np.ptp(ed.astype(np.int32))>1000
+              assert not np.array_equal(ed,d)
+              print('Edge padding depth delta:',float(np.mean(np.abs(ed.astype(np.float32)-d.astype(np.float32)))/65535))
+          subject=c.post('/api/relief',files={'file':('synthetic.png',raw.getvalue(),'image/png')},data={'width':150,'resolution':128,'background_mode':'remove','foreground_range':'subject'})
+          assert subject.status_code==200,subject.text[:1000]
+          with zipfile.ZipFile(io.BytesIO(subject.content)) as archive:
+              p=archive.read('depth-16bit.png')
+              sd=np.asarray(Image.open(io.BytesIO(p)))
+              assert p[24]==16 and sd.shape==d.shape and np.ptp(sd.astype(np.int32))>1000
+              assert np.isfinite(sd).all()
+              print('Subject range delta:',float(np.mean(np.abs(sd.astype(np.float32)-removed.astype(np.float32)))/65535))
+          unchanged=c.post('/api/relief',files={'file':('synthetic.png',raw.getvalue(),'image/png')},data={'width':150,'resolution':128,'foreground_range':'subject'})
+          assert unchanged.status_code==200
+          with zipfile.ZipFile(io.BytesIO(unchanged.content)) as archive:
+              assert np.array_equal(np.asarray(Image.open(io.BytesIO(archive.read('depth-16bit.png')))),d)
+          zero=c.post('/api/relief',files={'file':('synthetic.png',raw.getvalue(),'image/png')},data={'width':150,'resolution':128,'background_mode':'remove','background':0,'foreground_range':'subject'})
+          assert zero.status_code==200,zero.text[:1000]
+          with zipfile.ZipFile(io.BytesIO(zero.content)) as archive:
+              assert np.array_equal(np.asarray(Image.open(io.BytesIO(archive.read('depth-16bit.png')))),d),'Subject normalization broke zero-strength bypass'
+          assert c.get('/api/health').json()['model_loaded']
+          from unittest.mock import patch, Mock
+          import app as server
+          import onnxruntime as ort
+          saved=server.session
+          server.session=None
+          try:
+              with patch.dict('os.environ',{'RELIEF_DEVICE':'cuda'}), patch.object(ort,'get_available_providers',return_value=['CUDAExecutionProvider','CPUExecutionProvider']), patch.object(ort,'InferenceSession',return_value=Mock(get_providers=Mock(return_value=['CPUExecutionProvider']))) as factory:
+                  for _ in range(2):
+                      try:
+                          server.model()
+                      except RuntimeError as exc:
+                          assert 'not active' in str(exc)
+                      else:
+                          raise AssertionError('CUDA fallback accepted')
+                      assert server.session is None
+                  assert factory.call_count==2
+              with patch.dict('os.environ',{'RELIEF_DEVICE':'cdua'}), patch.object(ort,'InferenceSession') as factory:
+                  try:
+                      server.model()
+                  except RuntimeError as exc:
+                      assert 'RELIEF_DEVICE must be cpu or cuda' in str(exc)
+                  else:
+                      raise AssertionError('Invalid device accepted')
+                  assert server.session is None
+                  factory.assert_not_called()
+          finally:
+              server.session=saved
+          PY

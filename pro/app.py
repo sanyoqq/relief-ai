@@ -1,0 +1,140 @@
+"""Local-only API; model must be supplied explicitly, no automatic network uploads."""
+import os, io, threading, zipfile
+import numpy as np
+from PIL import Image, ImageOps, ImageFilter
+from typing import Literal
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException
+from fastapi.responses import Response, HTMLResponse
+from pathlib import Path
+from geometry import normalize, mesh, write_stl, png16, separate_volume_detail, foreground_mask, apply_background
+
+from segmentation import saliency_mask
+
+app=FastAPI(title="Relief AI Pro")
+Image.MAX_IMAGE_PIXELS=24_000_000
+lock=threading.Lock()
+session=None
+seg_session=None
+
+def model():
+    global session
+    if session is None:
+        import onnxruntime as ort
+        mode=os.getenv("RELIEF_DEVICE","cpu").strip().lower()
+        if mode not in ("cpu","cuda"):
+            raise RuntimeError("RELIEF_DEVICE must be cpu or cuda")
+        provider="CUDAExecutionProvider" if mode=="cuda" else "CPUExecutionProvider"
+        if provider not in ort.get_available_providers(): raise RuntimeError("Requested provider unavailable")
+        candidate=ort.InferenceSession(os.environ["RELIEF_MODEL"],providers=[provider])
+        if candidate.get_providers()[0]!=provider: raise RuntimeError("Requested provider not active")
+        session=candidate
+    return session
+
+def segmentation_model():
+    global seg_session
+    if seg_session is None:
+        import onnxruntime as ort
+        path=os.getenv("RELIEF_SEGMENTATION_MODEL")
+        if not path:
+            raise HTTPException(503,"Local U2-Net model not configured")
+        seg_session=ort.InferenceSession(path,providers=["CPUExecutionProvider"])
+    return seg_session
+
+def prepare_photo(image, mode):
+    """Bounded local tonal preparation, not generative reconstruction."""
+    if mode == "original":
+        return image
+    w,h=image.size
+    scale=min(1.,1024/max(w,h))
+    im=image.resize((max(1,round(w*scale)),max(1,round(h*scale))),Image.Resampling.LANCZOS)
+    lum=ImageOps.grayscale(im)
+    r=max(1.,min(im.size)*.025)
+    l=np.asarray(lum,dtype=np.float32)/255
+    broad=np.asarray(lum.filter(ImageFilter.GaussianBlur(r)),dtype=np.float32)/255
+    fine=np.asarray(lum.filter(ImageFilter.GaussianBlur(max(.5,r*.18))),dtype=np.float32)/255
+    clay=np.clip(.65+.38*(broad-.5)+.78*(fine-broad)+.65*(l-fine),0,1)
+    return Image.fromarray(np.rint(clay*255).astype(np.uint8)).convert("RGB")
+
+def depth(image, mirrored=False, padding='neutral'):
+    if mirrored:
+        a=depth(image,padding=padding)
+        b=depth(ImageOps.mirror(image),padding=padding)[:,::-1]
+        if a.shape!=b.shape: raise ValueError('Mirrored depth shape mismatch')
+        # Suppress orientation-dependent artifacts without changing the default path.
+        return ((a+b)*.5).astype(np.float32)
+    s=model()
+    w,h=image.size
+    scale=518/max(w,h); nw,nh=max(1,round(w*scale)),max(1,round(h*scale))
+    x,y=(518-nw)//2,(518-nh)//2
+    canvas=Image.new("RGB",(518,518),(127,127,127))
+    resized=image.resize((nw,nh),Image.Resampling.LANCZOS)
+    canvas.paste(resized,(x,y))
+    if padding=='edge':
+        canvas=Image.fromarray(np.pad(np.asarray(resized),((y,518-nh-y),(x,518-nw-x),(0,0)),mode='edge'))
+    inp=s.get_inputs()[0]
+    if inp.type!="tensor(uint8)": raise RuntimeError("Expected DA3 uint8 NHWC model")
+    raw=s.run(None,{inp.name:np.asarray(canvas)[None]})
+    candidates=[np.squeeze(a) for a in raw if np.squeeze(a).ndim==2]
+    if len(candidates)!=1: raise RuntimeError("Ambiguous depth output")
+    d=candidates[0];dh,dw=d.shape
+    if not dh or not dw or not np.isfinite(d).all():
+        raise RuntimeError("Invalid DA3 depth output")
+    # Keep at least one output sample for extremely thin inputs and coarse models.
+    x0=min(dw-1,round(x*dw/518)); x1=max(x0+1,round((x+nw)*dw/518))
+    y0=min(dh-1,round(y*dh/518)); y1=max(y0+1,round((y+nh)*dh/518))
+    d=d[y0:y1,x0:x1]
+    return normalize(-d)
+
+@app.get("/")
+def index():
+    return HTMLResponse(Path(__file__).with_name("index.html").read_text(encoding="utf-8"))
+
+@app.get("/api/health")
+def health():
+    return {"device_requested":os.getenv("RELIEF_DEVICE","cpu"),"model_loaded":session is not None}
+
+@app.post("/api/relief")
+def generate(file:UploadFile=File(...),width:float=Form(150,ge=10,le=1000),relief:float=Form(8,gt=0,le=50),base:float=Form(3,gt=0,le=50),resolution:int=Form(768,ge=128,le=1536),preparation:Literal['original','clay']=Form('original'),volume:float=Form(100,ge=0,le=200),detail:float=Form(100,ge=0,le=250),detail_scale:float=Form(2,ge=1,le=6),background_mode:Literal['keep','remove']=Form('keep'),background:float=Form(100,ge=0,le=100),background_method:Literal['depth','neural']=Form('depth'),depth_ensemble:Literal['single','mirror']=Form('single'),depth_padding:Literal['neutral','edge']=Form('neutral'),foreground_range:Literal['global','subject']=Form('global')):
+    if not lock.acquire(blocking=False): raise HTTPException(503,"Processor busy")
+    try:
+        data=file.file.read(25*1024*1024+1)
+        if len(data)>25*1024*1024: raise HTTPException(413,"File too large")
+        try:
+            with Image.open(io.BytesIO(data)) as original:
+                if original.width*original.height>24_000_000: raise ValueError("Too many pixels")
+                image=ImageOps.exif_transpose(original).convert("RGB")
+        except Exception: raise HTTPException(400,"Invalid image")
+        height=width*image.height/image.width
+        if not 10<=height<=2000: raise HTTPException(422,"Height outside supported range")
+        prepared=prepare_photo(image,preparation)
+        raw=depth(prepared,mirrored=depth_ensemble=='mirror',padding=depth_padding)
+        mask=None
+        if background_mode=='remove':
+            mask=saliency_mask(image,segmentation_model(),raw.shape) if background_method=='neural' else foreground_mask(raw)
+        if foreground_range=='subject' and mask is not None and background>0:
+            subject=raw[mask>=.85]
+            if subject.size>=32:
+                lo,hi=np.percentile(subject,[1,99])
+                if hi-lo>=.05:
+                    subject_depth=np.clip((raw-lo)/(hi-lo),0,1).astype(np.float32)
+                    raw=raw+(subject_depth-raw)*(background/100)
+        d=separate_volume_detail(raw,volume/100,detail/100,detail_scale)
+        if mask is not None:
+            d=apply_background(d,mask,background/100)
+        v,f,z=mesh(d,width,height,relief,base,resolution)
+        out=io.BytesIO()
+        with zipfile.ZipFile(out,"w",compression=zipfile.ZIP_DEFLATED) as archive:
+            with archive.open("relief.stl","w") as sink:
+                write_stl(v,f,sink)
+            archive.writestr("depth-16bit.png",png16(z))
+            if mask is not None:
+                archive.writestr("foreground-mask.png",png16(mask))
+            if preparation != "original":
+                preview=io.BytesIO();prepared.save(preview,format="PNG")
+                archive.writestr("prepared-photo.png",preview.getvalue())
+        return Response(out.getvalue(),media_type="application/zip",headers={"Content-Disposition":"attachment; filename=relief-pro.zip"})
+    except HTTPException: raise
+    except Exception as exc:
+        print(type(exc).__name__,str(exc))
+        raise HTTPException(500,"Processing failed; inspect local server log")
+    finally: lock.release()

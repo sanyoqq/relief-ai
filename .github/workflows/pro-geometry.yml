@@ -1,0 +1,140 @@
+name: Pro geometry tests
+on:
+  pull_request:
+    paths: ['pro/**','.github/workflows/pro-geometry.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  geometry:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r pro/requirements.txt
+      - run: python -m compileall -q pro
+      - working-directory: pro
+        run: |
+          python - <<'PY'
+          import numpy as np
+          from geometry import mesh,stl,png16,separate_volume_detail,foreground_mask,apply_background
+          from collections import Counter
+          from app import app
+          d=np.linspace(0,1,160*240,dtype=np.float32).reshape(240,160)
+          v,f,z=mesh(d,150,225,8,3,128)
+          edges=Counter(tuple(sorted((int(a),int(b)))) for t in f for a,b in zip(t,np.roll(t,-1)))
+          assert set(edges.values())=={2}
+          directed=Counter((int(a),int(b)) for t in f for a,b in zip(t,np.roll(t,-1)))
+          assert all(directed[b,a]==n for (a,b),n in directed.items())
+          tri=v[f]
+          assert np.einsum('ij,ij->i',tri[:,0],np.cross(tri[:,1],tri[:,2])).sum()>0
+          assert np.allclose(np.ptp(v,axis=0),[150,225,3+8*float(z.max())])
+          assert np.isclose(v[:,2].min(),0) and np.isclose(v[:,2].max(),3+8*float(z.max()))
+          assert 10.9 < v[:,2].max() <= 11
+          flat=np.ones((32,32),dtype=np.float32)
+          fv,ff,fz=mesh(flat,150,150,8,3,128)
+          assert np.allclose(np.ptp(fv,axis=0),[150,150,11])
+          assert len(stl(v,f))==84+50*len(f)
+          import io, zipfile
+          from geometry import write_stl
+          lv,lf,lz=mesh(d,150,225,8,3,320)
+          assert len(lf)>65536
+          buf=io.BytesIO()
+          with zipfile.ZipFile(buf,"w",compression=zipfile.ZIP_DEFLATED) as archive:
+              with archive.open("relief.stl","w") as sink:
+                  write_stl(lv,lf,sink)
+          with zipfile.ZipFile(buf) as archive:
+              assert archive.read("relief.stl")==stl(lv,lf)
+          print("Multi-chunk streaming ZIP STL equivalence passed")
+          # A coarse square neural map must not force a square CNC grid.
+          for width,height,expected in [(150,300,(128,64)),(300,150,(64,128))]:
+              cv,cf,cz=mesh(np.ones((8,8),dtype=np.float32),width,height,8,3,128)
+              assert cz.shape==expected
+              assert np.allclose(np.ptp(cv,axis=0),[width,height,11])
+              dx=width/(cz.shape[1]-1)
+              dy=height/(cz.shape[0]-1)
+              assert abs(dx/dy-1)<.02
+          print('Physical aspect ratio CNC sampling passed')
+          assert png16(z)[24]==16
+          field=np.zeros((80,80),dtype=np.float32)
+          field[10:70,10:70]=.5
+          field[40,40]=.6
+          assert np.array_equal(separate_volume_detail(field),field)
+          vol=separate_volume_detail(field,.6,1)
+          detail=separate_volume_detail(field,1,2)
+          assert np.isclose(vol[25,25],.3)
+          assert np.isclose(detail[25,25],.5)
+          assert detail[40,40]>.6
+          assert np.all(vol[field==0]==0) and np.all(detail[field==0]==0)
+          assert np.isfinite(detail).all() and detail.min()>=0 and detail.max()<=1
+          print('Volume/detail neutral, flat area, local peak and background tests passed')
+          scene=np.full((100,100),.1,dtype=np.float32)
+          scene[20:80,20:80]=.8
+          scene[45:55,45:55]=.1
+          mask=foreground_mask(scene)
+          assert mask[0,0]==0 and mask[10,50]==0
+          assert mask[35,35]>.99 and mask[50,50]>.99
+          amplified=separate_volume_detail(scene,1,2)
+          cleaned=apply_background(amplified,mask,1)
+          assert np.all(cleaned[mask==0]==0)
+          assert np.array_equal(apply_background(amplified,mask,0),amplified)
+          assert cleaned[35,35]>.7
+          print('Background mask, enclosed detail, flat background and bypass passed')
+          from segmentation import saliency_mask
+          from PIL import Image
+          from types import SimpleNamespace
+          class LocalModel:
+              def get_inputs(self):
+                  return [SimpleNamespace(name='input',type='tensor(float)',shape=[1,3,320,320])]
+              def get_outputs(self):
+                  return [SimpleNamespace(name='mask')]
+              def run(self, names, feed):
+                  assert names==['mask']
+                  x=feed['input']
+                  assert x.shape==(1,3,320,320) and x.dtype==np.float32
+                  assert np.isfinite(x).all()
+                  return [np.clip((x[:,0:1]*.229+.485),0,1)]
+          im=np.zeros((80,120,3),dtype=np.uint8)
+          im[20:60,30:90]=255
+          alpha=saliency_mask(Image.fromarray(im),LocalModel(),(40,60))
+          assert alpha.shape==(40,60) and alpha.dtype==np.float32
+          assert alpha[0,0]==0 and alpha[20,30]>.99
+          assert np.isfinite(alpha).all() and alpha.min()>=0 and alpha.max()<=1
+          try:
+              saliency_mask(Image.new('RGB',(80,80)),LocalModel(),(40,40))
+          except ValueError as exc:
+              assert 'Flat segmentation' in str(exc)
+          else:
+              raise AssertionError('Flat segmentation accepted')
+          print('Local segmentation contract, foreground, background and flat-mask rejection passed')
+          import app as api
+          class CoarseDepth:
+              def get_inputs(self):
+                  return [SimpleNamespace(name='input',type='tensor(uint8)')]
+              def run(self,names,feed):
+                  return [np.arange(64,dtype=np.float32).reshape(1,8,8)]
+          api.session=CoarseDepth()
+          for size in [(1000,1),(1,1000)]:
+              depth=api.depth(Image.new('RGB',size))
+              assert depth.size==8 and np.isfinite(depth).all()
+          class InvalidDepth(CoarseDepth):
+              def run(self,names,feed):
+                  return [np.full((1,8,8),self.value,dtype=np.float32)]
+          for value in [np.nan,np.inf,-np.inf]:
+              api.session=InvalidDepth()
+              api.session.value=value
+              try:
+                  api.depth(Image.new('RGB',(80,80)))
+              except RuntimeError as exc:
+                  assert 'Invalid DA3 depth output' in str(exc)
+              else:
+                  raise AssertionError('Nonfinite DA3 output accepted')
+          api.session=None
+          print('Nonfinite DA3 predictions rejected')
+          print('Coarse DA3 crop remains nonempty for thin images')
+          print('Closed mesh, oriented triangles, dimensions, STL and PNG16 passed')
+          PY
