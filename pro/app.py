@@ -20,7 +20,9 @@ def model():
     global session
     if session is None:
         import onnxruntime as ort
-        mode=os.getenv("RELIEF_DEVICE","cpu").lower()
+        mode=os.getenv("RELIEF_DEVICE","cpu").strip().lower()
+        if mode not in ("cpu","cuda"):
+            raise RuntimeError("RELIEF_DEVICE must be cpu or cuda")
         provider="CUDAExecutionProvider" if mode=="cuda" else "CPUExecutionProvider"
         if provider not in ort.get_available_providers(): raise RuntimeError("Requested provider unavailable")
         candidate=ort.InferenceSession(os.environ["RELIEF_MODEL"],providers=[provider])
