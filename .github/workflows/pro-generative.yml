@@ -41,3 +41,24 @@ jobs:
           else: raise AssertionError('strength not validated')
           print('Contract only: no real SDXL inference or quality claim')
           PY
+      - working-directory: pro
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from tempfile import TemporaryDirectory
+          from sdxl_preflight import inventory, verify
+          with TemporaryDirectory() as tmp:
+              p=Path(tmp)
+              (p/'model_index.json').write_text('{}')
+              (p/'weights.safetensors').write_bytes(b'synthetic fixture')
+              manifest=inventory(p)
+              assert verify(p,manifest)==manifest
+              (p/'weights.safetensors').write_bytes(b'changed')
+              try:
+                  verify(p,manifest)
+              except RuntimeError:
+                  pass
+              else:
+                  raise AssertionError('Changed weights accepted')
+          print('Hash verification contract only; no real inference')
+          PY
