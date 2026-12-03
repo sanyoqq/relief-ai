@@ -23,8 +23,9 @@ def model():
         mode=os.getenv("RELIEF_DEVICE","cpu").lower()
         provider="CUDAExecutionProvider" if mode=="cuda" else "CPUExecutionProvider"
         if provider not in ort.get_available_providers(): raise RuntimeError("Requested provider unavailable")
-        session=ort.InferenceSession(os.environ["RELIEF_MODEL"],providers=[provider])
-        if session.get_providers()[0]!=provider: raise RuntimeError("Requested provider not active")
+        candidate=ort.InferenceSession(os.environ["RELIEF_MODEL"],providers=[provider])
+        if candidate.get_providers()[0]!=provider: raise RuntimeError("Requested provider not active")
+        session=candidate
     return session
 
 def segmentation_model():
