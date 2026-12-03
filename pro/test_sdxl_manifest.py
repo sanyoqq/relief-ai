@@ -50,5 +50,23 @@ class ManifestGateTests(unittest.TestCase):
         self.assertIsNone(sculpt._pipeline)
 
 
+    def test_symlink_with_matching_hash(self):
+        os.environ["RELIEF_SDXL_MANIFEST"] = str(self.manifest)
+        weights = self.model / "weights.safetensors"
+        outside = self.model.parent / "outside.safetensors"
+        weights.rename(outside)
+        weights.symlink_to(outside)
+        with self.assertRaisesRegex(RuntimeError, "Symbolic links forbidden"):
+            sculpt.pipeline()
+        self.assertIsNone(sculpt._pipeline)
+
+    def test_dangling_symlink(self):
+        os.environ["RELIEF_SDXL_MANIFEST"] = str(self.manifest)
+        (self.model / "dangling").symlink_to(self.model / "missing")
+        with self.assertRaisesRegex(RuntimeError, "Symbolic links forbidden"):
+            sculpt.pipeline()
+        self.assertIsNone(sculpt._pipeline)
+
+
 if __name__ == "__main__":
     unittest.main()
