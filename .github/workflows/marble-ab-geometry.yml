@@ -1,0 +1,45 @@
+name: Marble AB synthetic geometry
+on:
+  push:
+    branches: [experiment/10.8-marble-ab]
+  workflow_dispatch:
+jobs:
+  geometry:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test actual geometry and PNG encoder with two synthetic fields
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          import {inflateSync} from 'node:zlib';
+          const html=fs.readFileSync('da3/marble-ab/index.html','utf8');
+          const extract=(start,end)=>{const a=html.indexOf(start),b=html.indexOf(end,a);assert(a>=0&&b>a);return html.slice(a,b)};
+          class BufferGeometry {setAttribute(k,v){this[k]=v} setIndex(v){this.index=v} computeVertexNormals(){}}
+          class BufferAttribute {constructor(array,itemSize){this.array=array;this.itemSize=itemSize}}
+          const T={BufferGeometry,BufferAttribute};
+          const clamp=v=>Math.max(0,Math.min(1,v));
+          const geometryFor=new Function('T',extract('function geometryFor(','function makeMesh(')+';return geometryFor')(T);
+          const png16=new Function('clamp',extract('function pngChunk(','$(\'map\').onclick=')+';return png16')(clamp);
+          const nx=9,ny=7;
+          const fields=[0,1].map(k=>({nx,ny,W:80,H:60,B:3,D:12,a:Float32Array.from({length:nx*ny},(_,i)=>((i+k*7)%23)/22)}));
+          const outputs=[];
+          for(const f of fields){
+            const g=geometryFor(f.a,f.W,f.H,f.B,f.D,nx,ny),v=g.position.array,t=g.index.array;
+            assert(v.every(Number.isFinite));assert(t.every(i=>i<v.length/3));
+            const edges=new Map();
+            for(let i=0;i<t.length;i+=3){assert.equal(new Set(t.slice(i,i+3)).size,3);for(let j=0;j<3;j++){const a=t[i+j],b=t[i+(j+1)%3],key=[Math.min(a,b),Math.max(a,b)].join(':');edges.set(key,(edges.get(key)||0)+1)}}
+            assert([...edges.values()].every(n=>n===2),'mesh must be closed');
+            const p=Buffer.from(await (await png16(f)).arrayBuffer());
+            assert.equal(p[24],16);assert.equal(p.readUInt32BE(16),nx);assert.equal(p.readUInt32BE(20),ny);
+            const raw=inflateSync(p.subarray(41,41+p.readUInt32BE(33)));
+            for(let y=0;y<ny;y++)for(let x=0;x<nx;x++)assert.equal(raw.readUInt16BE(y*(1+2*nx)+1+2*x),Math.round(f.a[y*nx+x]*65535));
+            outputs.push(p);
+          }
+          assert(!outputs[0].equals(outputs[1]));
+          console.log('Two synthetic meshes closed; both 16-bit PNGs match source samples.');
+          JS
