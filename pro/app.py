@@ -95,7 +95,7 @@ def health():
     return {"device_requested":os.getenv("RELIEF_DEVICE","cpu"),"model_loaded":session is not None}
 
 @app.post("/api/relief")
-def generate(file:UploadFile=File(...),width:float=Form(150,ge=10,le=1000),relief:float=Form(8,gt=0,le=50),base:float=Form(3,gt=0,le=50),resolution:int=Form(768,ge=128,le=1536),preparation:Literal['original','clay','generative']=Form('original'),volume:float=Form(100,ge=0,le=200),detail:float=Form(100,ge=0,le=250),detail_scale:float=Form(2,ge=1,le=6),background_mode:Literal['keep','remove']=Form('keep'),background:float=Form(100,ge=0,le=100),background_method:Literal['depth','neural']=Form('depth'),depth_ensemble:Literal['single','mirror']=Form('single'),depth_padding:Literal['neutral','edge']=Form('neutral'),foreground_range:Literal['global','subject']=Form('global')):
+def generate(file:UploadFile=File(...),width:float=Form(150,ge=10,le=1000),relief:float=Form(8,gt=0,le=50),base:float=Form(3,gt=0,le=50),resolution:int=Form(768,ge=128,le=1536),preparation:Literal['original','clay','generative','external']=Form('original'),prepared_file:UploadFile|None=File(None),sculpt_strength:float=Form(.30,ge=.15,le=.45),compare_original:bool=Form(False),volume:float=Form(100,ge=0,le=200),detail:float=Form(100,ge=0,le=250),detail_scale:float=Form(2,ge=1,le=6),background_mode:Literal['keep','remove']=Form('keep'),background:float=Form(100,ge=0,le=100),background_method:Literal['depth','neural']=Form('depth'),depth_ensemble:Literal['single','mirror']=Form('single'),depth_padding:Literal['neutral','edge']=Form('neutral'),foreground_range:Literal['global','subject']=Form('global')):
     if not lock.acquire(blocking=False): raise HTTPException(503,"Processor busy")
     try:
         data=file.file.read(25*1024*1024+1)
@@ -107,22 +107,39 @@ def generate(file:UploadFile=File(...),width:float=Form(150,ge=10,le=1000),relie
         except Exception: raise HTTPException(400,"Invalid image")
         height=width*image.height/image.width
         if not 10<=height<=2000: raise HTTPException(422,"Height outside supported range")
-        prepared=sculpt(image) if preparation=='generative' else prepare_photo(image,preparation)
-        raw=depth(prepared,mirrored=depth_ensemble=='mirror',padding=depth_padding)
-        mask=None
-        if background_mode=='remove':
-            mask=saliency_mask(image,segmentation_model(),raw.shape) if background_method=='neural' else foreground_mask(raw)
-        if foreground_range=='subject' and mask is not None and background>0:
-            subject=raw[mask>=.85]
-            if subject.size>=32:
-                lo,hi=np.percentile(subject,[1,99])
-                if hi-lo>=.05:
-                    subject_depth=np.clip((raw-lo)/(hi-lo),0,1).astype(np.float32)
-                    raw=raw+(subject_depth-raw)*(background/100)
-        d=separate_volume_detail(raw,volume/100,detail/100,detail_scale)
-        if mask is not None:
-            d=apply_background(d,mask,background/100)
-        v,f,z=mesh(d,width,height,relief,base,resolution)
+        if preparation=='external':
+            if prepared_file is None: raise HTTPException(422,"Prepared sculpture image required")
+            prepared_data=prepared_file.file.read(25*1024*1024+1)
+            if len(prepared_data)>25*1024*1024: raise HTTPException(413,"Prepared image too large")
+            try:
+                with Image.open(io.BytesIO(prepared_data)) as p:
+                    if p.width*p.height>24_000_000: raise ValueError("Too many pixels")
+                    prepared=ImageOps.exif_transpose(p).convert("RGB")
+            except Exception: raise HTTPException(400,"Invalid prepared image")
+            if abs((prepared.width/prepared.height)/(image.width/image.height)-1)>.02:
+                raise HTTPException(422,"Prepared image must match original aspect ratio within 2 percent")
+        elif preparation=='generative':
+            prepared=sculpt(image,strength=sculpt_strength)
+        else:
+            prepared=prepare_photo(image,preparation)
+        def process(source):
+            raw=depth(source,mirrored=depth_ensemble=='mirror',padding=depth_padding)
+            mask=None
+            if background_mode=='remove':
+                mask=saliency_mask(image,segmentation_model(),raw.shape) if background_method=='neural' else foreground_mask(raw)
+            if foreground_range=='subject' and mask is not None and background>0:
+                subject=raw[mask>=.85]
+                if subject.size>=32:
+                    lo,hi=np.percentile(subject,[1,99])
+                    if hi-lo>=.05:
+                        subject_depth=np.clip((raw-lo)/(hi-lo),0,1).astype(np.float32)
+                        raw=raw+(subject_depth-raw)*(background/100)
+            d=separate_volume_detail(raw,volume/100,detail/100,detail_scale)
+            if mask is not None:
+                d=apply_background(d,mask,background/100)
+            v,f,z=mesh(d,width,height,relief,base,resolution)
+            return v,f,z,mask
+        v,f,z,mask=process(prepared)
         out=io.BytesIO()
         with zipfile.ZipFile(out,"w",compression=zipfile.ZIP_DEFLATED) as archive:
             with archive.open("relief.stl","w") as sink:
@@ -130,6 +147,12 @@ def generate(file:UploadFile=File(...),width:float=Form(150,ge=10,le=1000),relie
             archive.writestr("depth-16bit.png",png16(z))
             if mask is not None:
                 archive.writestr("foreground-mask.png",png16(mask))
+            if compare_original and preparation!="original":
+                del v,f
+                bv,bf,bz,bmask=process(image)
+                with archive.open("original-relief.stl","w") as sink:
+                    write_stl(bv,bf,sink)
+                archive.writestr("original-depth-16bit.png",png16(bz))
             if preparation != "original":
                 preview=io.BytesIO();prepared.save(preview,format="PNG")
                 archive.writestr("prepared-photo.png",preview.getvalue())
