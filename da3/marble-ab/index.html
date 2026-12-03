@@ -404,10 +404,12 @@ let abActive=null;
 function clearAB(){delete results.A;delete results.B;abActive=null;exportField=null;source=null;for(const k of ['A','B']){const c=$('abMap'+k);c.width=1;c.height=1;$('abShow'+k).disabled=true;}if(mesh){scene.remove(mesh);mesh.geometry.dispose();mesh.material.dispose();mesh=null;}$('save').disabled=$('map').disabled=true;}
 for(const k of ['A','B'])$('abShow'+k).disabled=true;
 const settings=[...document.querySelectorAll('aside input:not([type=file]),aside select')];
-function showAB(key){const f=results[key];if(!f||!results.A||!results.B||busy)return;abActive=key;source=null;makeMesh(f.a,f.W,f.H,f.B,f.D,f.nx,f.ny,false);$('abStatus').textContent='Результат '+key;}
+for(const id of ['abA','abB'])$(id).addEventListener('change',()=>{clearAB();$('abStatus').textContent='Фото изменено — рассчитайте A и B заново.';});
+for(const e of settings)e.addEventListener('change',()=>{if(results.A||results.B){clearAB();$('abStatus').textContent='Настройки изменены — рассчитайте обе модели заново.';}});
+function showAB(key){const f=results[key];if(!f||!results.A||!results.B||busy)return;abActive=key;source=null;$('heightmap').width=f.nx;$('heightmap').height=f.ny;makeMesh(f.a,f.W,f.H,f.B,f.D,f.nx,f.ny,false);for(const k of ['A','B'])$('abShow'+k).setAttribute('aria-pressed',String(k===key));$('abStatus').textContent='Результат '+key;}
 $('abShowA').onclick=()=>showAB('A');$('abShowB').onclick=()=>showAB('B');
 $('abRun').onclick=async()=>{
- if(busy)return;
+ if(busy||$('abRun').disabled)return;
  const files=[$('abA').files[0],$('abB').files[0]];
  if(files.some(f=>!f)){$('abStatus').textContent='Выберите оба фото';return;}
  $('abRun').disabled=true;clearAB();
