@@ -107,6 +107,15 @@ jobs:
             const count=stl.readUInt32LE(80);
             assert.ok(count>0);
             assert.equal(stl.length,84+50*count);
+            // CNC export must contain finite coordinates and nonzero extent on all axes.
+            const lo=[Infinity,Infinity,Infinity], hi=[-Infinity,-Infinity,-Infinity];
+            for(let t=0;t<count;t++) for(let v=0;v<3;v++) for(let a=0;a<3;a++) {
+              const n=stl.readFloatLE(84+50*t+12+12*v+4*a);
+              assert.ok(Number.isFinite(n),'Non-finite STL vertex');
+              lo[a]=Math.min(lo[a],n); hi[a]=Math.max(hi[a],n);
+            }
+            assert.ok(hi.every((n,a)=>n>lo[a]),'Degenerate STL bounds');
+            console.log('DA3 STL bounds:',JSON.stringify({lo,hi}));
             console.log('Real DA3 inference, WebGL preview and binary STL:',count,'triangles. Physical iPhone not tested.');
           } finally {await browser.close();}
           JS
