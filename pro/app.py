@@ -75,6 +75,8 @@ def depth(image, mirrored=False, padding='neutral'):
     candidates=[np.squeeze(a) for a in raw if np.squeeze(a).ndim==2]
     if len(candidates)!=1: raise RuntimeError("Ambiguous depth output")
     d=candidates[0];dh,dw=d.shape
+    if not dh or not dw or not np.isfinite(d).all():
+        raise RuntimeError("Invalid DA3 depth output")
     # Keep at least one output sample for extremely thin inputs and coarse models.
     x0=min(dw-1,round(x*dw/518)); x1=max(x0+1,round((x+nw)*dw/518))
     y0=min(dh-1,round(y*dh/518)); y1=max(y0+1,round((y+nh)*dh/518))
