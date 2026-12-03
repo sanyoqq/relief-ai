@@ -76,9 +76,10 @@ def png16(d):
     return out.getvalue()
 
 def mesh(d,width,height,relief,base,resolution):
-    h,w=d.shape
-    nx=max(2,round(resolution*w/max(w,h)))
-    ny=max(2,round(resolution*h/max(w,h)))
+    # Use physical dimensions for nearly isotropic CNC sampling even when
+    # the network output crop has rounded or very coarse pixel dimensions.
+    nx=max(2,round(resolution*width/max(width,height)))
+    ny=max(2,round(resolution*height/max(width,height)))
     z=np.clip(np.asarray(Image.fromarray(d.astype(np.float32)).resize((nx,ny),Image.Resampling.BILINEAR)),0,1)
     top=np.empty((ny,nx,3),dtype=np.float32)
     top[:,:,0]=np.linspace(-width/2,width/2,nx,dtype=np.float32)[None,:]
