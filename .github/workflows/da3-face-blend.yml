@@ -1,0 +1,117 @@
+name: DA3 face blend test
+on:
+  pull_request:
+    paths: ['da3/index.html', '.github/workflows/da3-face-blend.yml']
+  push:
+    branches: ['experiment/10.7-face-blend']
+    paths: ['da3/index.html', '.github/workflows/da3-face-blend.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  da3:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --no-package-lock playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - name: Validate JS and run actual inference
+        run: |
+          python -m http.server 8765 --bind 127.0.0.1 >/tmp/relief-http.log 2>&1 &
+          cat > smoke.mjs <<'JS'
+          import { chromium } from 'playwright';
+          import { readFileSync, writeFileSync } from 'node:fs';
+          import { execFileSync } from 'node:child_process';
+          const html=readFileSync('da3/index.html','utf8');
+          const module=html.match(/<script type="module">([\s\S]*?)<\/script>/)[1];
+          writeFileSync('app-check.mjs',module);
+          execFileSync('node',['--check','app-check.mjs'],{stdio:'inherit'});
+          const worker=JSON.parse(html.match(/const WORKER_SOURCE=("(?:\\.|[^"\\])*");/)[1]);
+          writeFileSync('worker-check.mjs',worker);
+          execFileSync('node',['--check','worker-check.mjs'],{stdio:'inherit'});
+          const browser=await chromium.launch({args:['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+          try {
+            const page=await browser.newPage({acceptDownloads:true});
+            page.on('pageerror',e=>console.log('Page error:',e.message));
+            await page.goto('http://127.0.0.1:8765/da3/',{waitUntil:'domcontentloaded'});
+            await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('Выберите фотографию'),{},{timeout:120000});
+            const b64=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=240;c.height=320;const ctx=c.getContext('2d');ctx.fillStyle='#777';ctx.fillRect(0,0,240,320);const g=ctx.createRadialGradient(100,120,0,120,160,100);g.addColorStop(0,'white');g.addColorStop(1,'#222');ctx.fillStyle=g;ctx.beginPath();ctx.ellipse(120,160,85,110,0,0,Math.PI*2);ctx.fill();return c.toDataURL('image/png').split(',')[1]});
+            await page.locator('#file').setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:Buffer.from(b64,'base64')});
+            await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('Фото загружено'));
+            await page.locator('#autoFace').uncheck();
+            await page.locator('#modelChoice').selectOption('da3');
+            await page.locator('#ai').click();
+            await page.waitForFunction(()=>/AI-барельеф готов|Ошибка AI/.test(document.querySelector('#status').textContent),{},{timeout:720000});
+            const status=await page.locator('#status').innerText();console.log(status);
+            if(!status.includes('AI-барельеф готов: da3'))throw Error(status);
+            const getMap=async()=>{const p=page.waitForEvent('download');await page.locator('#map').click();const d=await p;return readFileSync(await d.path());};
+          const assertBackground=await page.evaluate(async()=>{const html=await(await fetch(location.href)).text();const fn=html.slice(html.indexOf('function protectBackground('),html.indexOf('// Separate macro shape'));const protect=new Function(fn+';return protectBackground')();const a=Float32Array.from([.4,.8,.2,.9]),mask=Float32Array.from([0,1,.1,.5]);const full=protect(a,mask,1),off=protect(a,mask,0);return full[0]===0&&Math.abs(full[1]-.8)<1e-6&&Math.abs(full[2]-.1)<1e-6&&Math.abs(full[3]-.5)<1e-6&&off.every((v,i)=>v===a[i]);});
+          if(!assertBackground)throw Error('Background protection invariant failed');
+          await page.locator('#protectBg').uncheck();
+          await page.locator('#protectBg').check();
+          const originalInput=await page.locator('#preparedPhoto').evaluate(c=>c.toDataURL());
+          await page.locator('#photoPrep').selectOption('clay');
+          const clayInput=await page.locator('#preparedPhoto').evaluate(c=>c.toDataURL());
+          if(originalInput===clayInput)throw Error('Preprocessing did not change input');
+          await page.locator('#ai').click();
+          await page.waitForFunction(()=>/AI-барельеф готов|Ошибка AI/.test(document.querySelector('#status').textContent),{},{timeout:720000});
+          if(!(await page.locator('#status').innerText()).includes('AI-барельеф готов: da3'))throw Error('Clay DA3 failed');
+          const preview=await page.locator('#sculptPreview').evaluate(c=>({w:c.width,h:c.height}));
+          if(preview.w<2||preview.h<2)throw Error('Missing sculpt preview');
+          const textureTest=await page.evaluate(async()=>{
+            const html=await(await fetch(location.href)).text();
+            const extract=(a,b)=>html.slice(html.indexOf(a),html.indexOf(b,html.indexOf(a)));
+            const controls={invert:{checked:false},detailBoost:{value:100},texture:{value:0},skin:{value:35}};
+            const scene=new Function('$',extract('function clamp(','\n')+extract('function blur(','function maxFilter(')+extract('function sceneRelief(','function toneRelief(')+';return sceneRelief')(id=>controls[id]);
+            const z=Float32Array.from({length:256},(_,i)=>.3+.4*(i%16)/15);
+            const plain=new Float32Array(256).fill(.5), pattern=Float32Array.from({length:256},(_,i)=>((i%16+Math.floor(i/16))%2));
+            const a=scene(z,16,16,plain),b=scene(z,16,16,pattern);
+            if(!a.every((v,i)=>v===b[i]&&Number.isFinite(v)))return false;
+            controls.texture.value=100;
+            const c=scene(z,16,16,pattern);
+            return c.some((v,i)=>Math.abs(v-a[i])>1e-5);
+          });
+          if(!textureTest)throw Error('Clean depth texture isolation failed');
+          if(await page.locator('#texture').inputValue()!=='0')throw Error('Texture default must be zero');
+          await page.locator('#texture').evaluate(e=>{e.value='100';e.dispatchEvent(new Event('change'));});
+          await page.locator('#reset').click();
+          if(await page.locator('#texture').inputValue()!=='0')throw Error('Reset failed to disable texture');
+          const faceTest=await page.evaluate(async()=>{
+            const html=await(await fetch(location.href)).text();
+            const extract=(a,b)=>{const i=html.indexOf(a);if(i<0)throw Error(a);return html.slice(i,html.indexOf(b,i));};
+            const {residual,weight}=new Function(extract('function clamp(','\n')+extract('function blur(','function maxFilter(')+extract('function maskedBlur(','// Separate broad shape')+extract('function faceReliefResidual(','function mergeFaceSurface(')+';return {residual:faceReliefResidual,weight:faceBlendWeight}')();
+            const w=41,h=41,mask=new Float32Array(w*h).fill(1);
+            const flat=new Float32Array(w*h).fill(.5);
+            if(!residual(flat,mask,w,h).every(v=>Math.abs(v)<1e-6))return false;
+            const face=Float32Array.from(flat,(_,i)=>{const x=i%w-20,y=Math.floor(i/w)-20;return .3+.5*Math.exp(-(x*x+y*y)/100);});
+            const r=residual(face,mask,w,h);
+            if(!(r[20*w+20]>.12&&r[0]<0&&r.every(v=>Number.isFinite(v)&&Math.abs(v)<=.350001)))return false;
+            const mean=r.reduce((a,b)=>a+b,0)/r.length;
+            return Math.abs(mean)<.01&&weight(1,0,.5)===0&&weight(1,.5,.5)===1&&weight(0,.5,.5)===0&&weight(1,.08,.5)>.49&&weight(1,.08,.5)<.51;
+          });
+          if(!faceTest)throw Error('Face convexity or boundary blend invariant failed');
+          const neutral=await getMap();
+          await page.locator('#volumeAmount').evaluate(e=>{e.value='60';e.dispatchEvent(new Event('change'));});
+          const volume=await getMap();
+          if(neutral.equals(volume))throw Error('Volume adjustment did not alter geometry');
+          await page.locator('#volumeAmount').evaluate(e=>{e.value='100';e.dispatchEvent(new Event('change'));});
+          await page.locator('#detailAmount').evaluate(e=>{e.value='200';e.dispatchEvent(new Event('change'));});
+          const detail=await getMap();
+          if(neutral.equals(detail))throw Error('Detail adjustment did not alter geometry');
+          await page.locator('#detailAmount').evaluate(e=>{e.value='100';e.dispatchEvent(new Event('change'));});
+          if(!neutral.equals(await getMap()))throw Error('Neutral settings do not restore baseline');
+          for(const [id,path] of [['map','synthetic-depth.png'],['save','synthetic.stl']]){
+              const pending=page.waitForEvent('download');await page.locator('#'+id).click();await (await pending).saveAs(path);
+            }
+            const png=readFileSync('synthetic-depth.png');if(png[24]!==16)throw Error('Not 16-bit depth PNG');
+            const stl=readFileSync('synthetic.stl');const faces=stl.readUInt32LE(80);if(faces<100||stl.length!==84+50*faces)throw Error('Invalid STL');
+            console.log('DA3 inference and exports passed; faces:',faces);
+          } finally {await browser.close();}
+          JS
+          node smoke.mjs
