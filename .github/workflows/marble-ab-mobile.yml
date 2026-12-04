@@ -85,6 +85,10 @@ jobs:
             assert.deepEqual(await mix(0,'detail'),outputs[0].png);
             const detailed=await mix(100,'detail');
             assert.ok(!detailed.equals(outputs[1].png),'Detail transfer must not replace the original geometry');
+            assert.deepEqual(await mix(0,'guarded'),outputs[0].png);
+            const protectedDepth=await mix(100,'guarded');
+            assert.ok(!protectedDepth.equals(outputs[1].png),'Guarded fusion must preserve original geometry rather than replace it');
+            console.log('Guarded contour mode tested through mobile UI and PNG16 export.');
             const final=await getFile('#save');
             assert.equal(final.name,'relief-marble-C.stl');
             assert.equal(final.data.readUInt32LE(80),outputs[0].faces);
