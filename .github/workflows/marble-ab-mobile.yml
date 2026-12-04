@@ -68,6 +68,28 @@ jobs:
             }
             assert.equal(outputs[0].faces,outputs[1].faces);
             assert.ok(!outputs[0].png.equals(outputs[1].png),'Distinct inputs must yield distinct depth maps');
+            await page.locator('#abBlend').click();
+            assert.match(await page.locator('#abStatus').textContent(),/Результат C/);
+            async function mix(value,method){
+              await page.locator('#abFusion').selectOption(method);
+              await page.locator('#abMix').evaluate((el,v)=>{el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));},value);
+              const png=await getFile('#map');
+              assert.equal(png.name,'depth-marble-C-16bit.png');
+              assert.equal(png.data[24],16);
+              return png.data;
+            }
+            assert.deepEqual(await mix(0,'linear'),outputs[0].png);
+            assert.deepEqual(await mix(100,'linear'),outputs[1].png);
+            const mixed=await mix(35,'linear');
+            assert.ok(!mixed.equals(outputs[0].png)&&!mixed.equals(outputs[1].png));
+            assert.deepEqual(await mix(0,'detail'),outputs[0].png);
+            const detailed=await mix(100,'detail');
+            assert.ok(!detailed.equals(outputs[1].png),'Detail transfer must not replace the original geometry');
+            const final=await getFile('#save');
+            assert.equal(final.name,'relief-marble-C.stl');
+            assert.equal(final.data.readUInt32LE(80),outputs[0].faces);
+            assert.equal(final.data.length,84+50*outputs[0].faces);
+            console.log('Combined model C: both fusion methods, endpoint PNG equality and STL export verified.');
             console.log('Real DA3 A/B WebKit: both STL and PNG16 exported; same mesh resolution. Not a physical iPhone or quality test.');
           }finally{await browser.close()}
           JS
