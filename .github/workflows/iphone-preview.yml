@@ -1,0 +1,138 @@
+name: 10.8 mobile preview
+on:
+  push:
+    branches: [experiment/10.8-iphone-preview]
+  pull_request:
+    paths: ['da3/10.8/**', '.github/workflows/iphone-preview.yml']
+permissions:
+  contents: read
+jobs:
+  webkit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save playwright@1.51.1
+      - run: npx playwright install --with-deps webkit
+      - run: |
+          python3 -m http.server 8765 > /tmp/preview-server.log 2>&1 &
+          node --input-type=module <<'JS'
+          import {webkit, devices} from 'playwright';
+          import assert from 'node:assert/strict';
+          const browser = await webkit.launch();
+          try {
+            const context = await browser.newContext({...devices['iPhone 13'], acceptDownloads:true});
+            const page = await context.newPage();
+            await page.goto('http://127.0.0.1:8765/da3/10.8/', {waitUntil:'domcontentloaded'});
+            await page.locator('#view canvas').waitFor({timeout:60000});
+            const png = await page.evaluate(() => {
+              const c=document.createElement('canvas'); c.width=c.height=64;
+              const x=c.getContext('2d'); const g=x.createLinearGradient(0,0,64,64);
+              g.addColorStop(0,'black'); g.addColorStop(1,'white');
+              x.fillStyle=g; x.fillRect(0,0,64,64);
+              return c.toDataURL().split(',')[1];
+            });
+            await page.locator('#file').setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+            await page.waitForFunction(()=>!document.querySelector('#gray').disabled);
+            await page.locator('#gray').click();
+            await page.waitForFunction(()=>!document.querySelector('#save').disabled);
+            await page.locator('#iso').click();
+            const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#save').click()]);
+            const chunks=[]; for await(const chunk of await download.createReadStream()) chunks.push(chunk);
+            const stl=Buffer.concat(chunks);
+            assert.ok(stl.length>84);
+            const count=stl.readUInt32LE(80);
+            assert.ok(count>0);
+            assert.equal(stl.length,84+50*count);
+            console.log('Synthetic grayscale upload, WebGL preview and binary STL:',count,'triangles. AI inference and physical iPhone not tested.');
+          } finally {await browser.close();}
+          JS
+  da3-webkit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save playwright@1.51.1
+      - run: npx playwright install --with-deps webkit
+      - run: |
+          python3 -m http.server 8765 > /tmp/preview-server.log 2>&1 &
+          node --input-type=module <<'JS'
+          import {webkit, devices} from 'playwright';
+          import assert from 'node:assert/strict';
+          const browser = await webkit.launch();
+          try {
+            const context = await browser.newContext({...devices['iPhone 13'], acceptDownloads:true});
+            const page = await context.newPage();
+            await page.goto('http://127.0.0.1:8765/da3/10.8/', {waitUntil:'domcontentloaded'});
+            await page.locator('#view canvas').waitFor({timeout:60000});
+            const png = await page.evaluate(() => {
+              const c=document.createElement('canvas'); c.width=c.height=128;
+              const x=c.getContext('2d'); const g=x.createLinearGradient(0,0,64,64);
+              g.addColorStop(0,'black'); g.addColorStop(1,'white');
+              x.fillStyle=g; x.fillRect(0,0,128,128); x.fillStyle='#d9b38c'; x.beginPath(); x.ellipse(64,60,35,45,0,0,Math.PI*2); x.fill(); x.fillStyle='#263040'; x.fillRect(45,48,9,7); x.fillRect(74,48,9,7);
+              return c.toDataURL().split(',')[1];
+            });
+            await page.locator('#file').setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+            await page.waitForFunction(()=>!document.querySelector('#gray').disabled);
+            await page.locator('#cropType').selectOption('object');
+            const roi=page.locator('#roiView');
+            await roi.scrollIntoViewIfNeeded();
+            const box=await roi.boundingBox();
+            assert.ok(box && box.width>20 && box.height>20);
+            await page.mouse.move(box.x+box.width*.22,box.y+box.height*.15);
+            await page.mouse.down();
+            await page.mouse.move(box.x+box.width*.78,box.y+box.height*.85,{steps:8});
+            await page.mouse.up();
+            assert.match(await page.locator('#status').textContent(),/Участок выделен/);
+            await page.locator('#modelChoice').selectOption('da3');
+            await page.locator('#ai').click();
+            await page.waitForFunction(()=>/^(AI-барельеф готов:|Ошибка AI)/.test(document.querySelector('#status').textContent),null,{timeout:660000});
+            const status=await page.locator('#status').textContent();
+            console.log('DA3 status:',status);
+            assert.match(status,/^AI-барельеф готов: da3/);
+            assert.match(status,/ручное выделение/);
+            assert.doesNotMatch(status,/локальный AI не выполнен/);
+            await page.waitForFunction(()=>!document.querySelector('#save').disabled);
+            await page.locator('#iso').click();
+            const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#save').click()]);
+            const chunks=[]; for await(const chunk of await download.createReadStream()) chunks.push(chunk);
+            const stl=Buffer.concat(chunks);
+            assert.ok(stl.length>84);
+            const count=stl.readUInt32LE(80);
+            assert.ok(count>0);
+            assert.equal(stl.length,84+50*count);
+            // CNC export must contain finite coordinates and nonzero extent on all axes.
+            const lo=[Infinity,Infinity,Infinity], hi=[-Infinity,-Infinity,-Infinity];
+            for(let t=0;t<count;t++) for(let v=0;v<3;v++) for(let a=0;a<3;a++) {
+              const n=stl.readFloatLE(84+50*t+12+12*v+4*a);
+              assert.ok(Number.isFinite(n),'Non-finite STL vertex');
+              lo[a]=Math.min(lo[a],n); hi[a]=Math.max(hi[a],n);
+            }
+            assert.ok(hi.every((n,a)=>n>lo[a]),'Degenerate STL bounds');
+            console.log('DA3 STL bounds:',JSON.stringify({lo,hi}));
+            console.log('Real DA3 inference, WebGL preview and binary STL:',count,'triangles. Physical iPhone not tested.');
+          } finally {await browser.close();}
+          JS
+
+  preview-package:
+    needs: [webkit, da3-webkit]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package only the isolated public HTML
+        run: |
+          mkdir -p preview/da3/10.8
+          cp da3/10.8/index.html preview/da3/10.8/index.html
+          sha256sum preview/da3/10.8/index.html > preview/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: relief-10.8-preview-${{ github.sha }}
+          path: preview/
+          if-no-files-found: error
+          retention-days: 7
