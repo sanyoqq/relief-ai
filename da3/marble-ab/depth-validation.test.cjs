@@ -49,3 +49,10 @@ test('PNG export rejects invalid fields and saves valid 16-bit map',async()=>{
  const raw=require('node:zlib').inflateSync(bytes.subarray(41,41+bytes.readUInt32BE(33)));
  assert.deepEqual([...raw],[0,0,0,64,0,0,128,0,255,255]);
 });
+
+ test('PNG export ignores stale A/B results and duplicate taps',async()=>{
+ const source=html.match(/^function bindDepthExport\([^\n]+/m);
+ assert.ok(source);
+ const bind=runInNewContext(source[0]+'\nbindDepthExport');
+ await (async(bind,check)=>{for(const mode of ['key','field','duplicate']){let field={},key='A',resolve,calls=0,saved=[],messages=[],busy=false;const button={setAttribute(){busy=true},removeAttribute(){busy=false}};bind(button,()=>field,()=>key,()=>{calls++;return new Promise(r=>resolve=r)},(...a)=>saved.push(a),m=>messages.push(m));const first=button.onclick();await button.onclick();check(calls,1);check(busy,true);if(mode==='key')key='B';if(mode==='field')field={};resolve('png');await first;check(saved.length,mode==='duplicate'?1:0);check(messages.length,0);check(busy,false);}})(bind,assert.equal);
+});
