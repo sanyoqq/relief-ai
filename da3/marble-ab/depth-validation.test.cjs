@@ -56,3 +56,18 @@ test('PNG export rejects invalid fields and saves valid 16-bit map',async()=>{
  const bind=runInNewContext(source[0]+'\nbindDepthExport');
  await (async(bind,check)=>{for(const mode of ['key','field','duplicate']){let field={},key='A',resolve,calls=0,saved=[],messages=[],busy=false;const button={setAttribute(){busy=true},removeAttribute(){busy=false}};bind(button,()=>field,()=>key,()=>{calls++;return new Promise(r=>resolve=r)},(...a)=>saved.push(a),m=>messages.push(m));const first=button.onclick();await button.onclick();check(calls,1);check(busy,true);if(mode==='key')key='B';if(mode==='field')field={};resolve('png');await first;check(saved.length,mode==='duplicate'?1:0);check(messages.length,0);check(busy,false);}})(bind,assert.equal);
 });
+
+
+test('binary STL rejects corrupt exporter output before download',()=>{
+ const source=html.match(/^function validateBinarySTL[^\n]+/m);
+ assert.ok(source);
+ const validate=runInNewContext(source[0]+'\nvalidateBinarySTL');
+ const make=()=>{const b=new ArrayBuffer(134),v=new DataView(b);v.setUint32(80,1,true);v.setFloat32(108,1,true);v.setFloat32(124,1,true);return b;};
+ assert.equal(validate(make(),1),1);
+ assert.throws(()=>validate(make(),2),/число треугольников/);
+ assert.throws(()=>validate(make().slice(0,133),1),/число треугольников/);
+ const bad=make();new DataView(bad).setFloat32(108,Infinity,true);
+ assert.throws(()=>validate(bad,1),/координата/);
+ const flat=make();new DataView(flat).setFloat32(108,0,true);
+ assert.throws(()=>validate(flat,1),/вырожденный/);
+});
