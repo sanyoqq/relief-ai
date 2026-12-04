@@ -13,3 +13,16 @@ test('valid map and metric units',()=>{const r=compare(field(),field([0,.5,.5,1]
 for(const value of [NaN,Infinity,-Infinity,-.1,1.1])test('reject '+value,()=>{assert.throws(()=>compare(field([0,value,.5,1]),field()),/карта глубины/);assert.throws(()=>compare(field(),field([0,value,.5,1])),/карта глубины/);});
 test('mismatched dimensions',()=>assert.throws(()=>compare(field(),field([0,.25,.5,1],{nx:4,ny:1})),/Несовместимые/));
 test('incomplete array',()=>{assert.throws(()=>compare(field([0,.5]),field()),/геометрия/);assert.throws(()=>compare(field(),field([0,.5])),/геометрия/);});
+
+test('STL export refuses invalid fields before geometry or download',()=>{
+ const validator=html.match(/^function validateReliefField\([\s\S]*?^\}/m);
+ const handler=html.match(/^\$\('save'\)\.onclick=.*?(?=function pngChunk)/m);
+ assert.ok(validator && handler,'Production STL handler and validator must exist');
+ for(const bad of [field([0,NaN,.5,1]),field([0,Infinity,.5,1]),field([0,.5]),field([0,.25,.5,1],{nx:3})]){
+  const button={},messages=[];let geometryCalls=0,downloads=0;
+  runInNewContext(validator[0]+'\n'+handler[0],{$:()=>button,mesh:{},exportField:bad,geometryFor:()=>{geometryCalls++;throw Error('unexpected geometry')},download:()=>{downloads++},status:m=>messages.push(m)});
+  button.onclick();
+  assert.equal(geometryCalls,0);assert.equal(downloads,0);
+  assert.equal(messages.length,1);assert.match(messages[0],/^Ошибка STL: CNC:/);
+ }
+});
