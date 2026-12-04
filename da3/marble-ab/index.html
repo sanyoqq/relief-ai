@@ -422,8 +422,9 @@ for(const id of ['abA','abB'])$(id).addEventListener('change',()=>{clearAB();$('
 for(const e of settings)e.addEventListener('change',()=>{if(results.A||results.B){clearAB();$('abStatus').textContent='Настройки изменены — рассчитайте обе модели заново.';}});
 function compareABFields(a,b){
  if(a.nx!==b.nx||a.ny!==b.ny||a.W!==b.W||a.H!==b.H||a.D!==b.D||a.B!==b.B)throw Error('Несовместимые параметры A/B');
+ if(!Number.isSafeInteger(a.nx)||!Number.isSafeInteger(a.ny)||a.nx<1||a.ny<1||!Number.isSafeInteger(a.nx*a.ny)||a.a?.length!==a.nx*a.ny||b.a?.length!==a.nx*a.ny||![a.W,a.H,a.D,a.B].every(v=>Number.isFinite(v)&&v>0))throw Error('Некорректная геометрия A/B');
  let sum=0,sq=0,max=0,changed=0;
- for(let i=0;i<a.a.length;i++){const d=Math.abs(a.a[i]-b.a[i])*a.D;sum+=d;sq+=d*d;max=Math.max(max,d);if(d>.1)changed++;}
+ for(let i=0;i<a.a.length;i++){if(!Number.isFinite(a.a[i])||!Number.isFinite(b.a[i])||a.a[i]<0||a.a[i]>1||b.a[i]<0||b.a[i]>1)throw Error('Некорректная карта глубины A/B');const d=Math.abs(a.a[i]-b.a[i])*a.D;sum+=d;sq+=d*d;max=Math.max(max,d);if(d>.1)changed++;}
  return {mean:sum/a.a.length,rms:Math.sqrt(sq/a.a.length),max,changed:100*changed/a.a.length};
 }
 function renderABDifference(a,b,canvas){
