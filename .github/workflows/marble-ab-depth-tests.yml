@@ -1,0 +1,15 @@
+name: Marble A/B depth regression
+on:
+  push:
+    branches: ['experiment/10.8-marble-ab']
+permissions:
+  contents: read
+jobs:
+  depth-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test da3/marble-ab/depth-validation.test.cjs
