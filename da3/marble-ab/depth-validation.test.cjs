@@ -26,3 +26,26 @@ test('STL export refuses invalid fields before geometry or download',()=>{
   assert.equal(messages.length,1);assert.match(messages[0],/^Ошибка STL: CNC:/);
  }
 });
+
+test('PNG export rejects invalid fields and saves valid 16-bit map',async()=>{
+ const validator=html.match(/^function validateReliefField\([\s\S]*?^\}/m);
+ const chunk=html.match(/function pngChunk\(type,bytes\)\{[^\n]+/);
+ const png=html.match(/^async function png16\(field\)\{[^\n]+/m);
+ const bind=html.match(/^function bindDepthExport\([^\n]+/m);
+ assert.ok(validator && chunk && png && bind);
+ const {png16,bindDepthExport}=runInNewContext([validator[0],chunk[0],png[0],bind[0],'({png16,bindDepthExport})'].join('\n'),{Blob,Response,CompressionStream,clamp:v=>Math.max(0,Math.min(1,v))});
+ for(const bad of [field([0,NaN,.5,1]),field([0,Infinity,.5,1]),field([0,.5]),field([0,.25,.5,1],{nx:3})]){
+  const button={setAttribute(){},removeAttribute(){}},messages=[],saved=[];
+  bindDepthExport(button,()=>bad,()=> 'A',png16,(...args)=>saved.push(args),m=>messages.push(m));
+  await button.onclick();
+  assert.equal(saved.length,0);assert.equal(messages.length,1);assert.match(messages[0],/^Ошибка PNG 16 бит: CNC:/);
+ }
+ const good=field(),button={setAttribute(){},removeAttribute(){}},saved=[];
+ bindDepthExport(button,()=>good,()=> 'A',png16,(...args)=>saved.push(args),m=>assert.fail(m));
+ await button.onclick();
+ assert.equal(saved.length,1);assert.equal(saved[0][1],'depth-marble-A-16bit.png');
+ const bytes=Buffer.from(await saved[0][0].arrayBuffer());
+ assert.equal(bytes.readUInt32BE(16),2);assert.equal(bytes.readUInt32BE(20),2);assert.equal(bytes[24],16);assert.equal(bytes[25],0);
+ const raw=require('node:zlib').inflateSync(bytes.subarray(41,41+bytes.readUInt32BE(33)));
+ assert.deepEqual([...raw],[0,0,0,64,0,0,128,0,255,255]);
+});
