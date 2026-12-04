@@ -410,7 +410,7 @@ for(const id of ['bg','lift','detailBoost','holes','flatBg','skin','transition',
 $('reset').onclick=()=>{for(let [id,v] of Object.entries({faceGeometry:45,mode:'foreground',bg:100,lift:100,detailBoost:100,holes:100,flatBg:100,skin:35,transition:55,texture:0,width:150,depth:14,base:3,res:768,smooth:1,height:0,contrast:1,gamma:1,cut:0,fade:2,material:'c6a17c'}))$(id).value=v;$('invert').checked=false;$('normalize').checked=true;$('faceGeometryVal').value=$('faceGeometry').value+'%';$('contrastVal').value=$('contrast').value;$('gammaVal').value=$('gamma').value;for(const id of ['bg','lift','detailBoost','holes','flatBg','skin','transition','texture'])$(id+'Val').value=$(id).value+'%';build(true)};
 
 const panel=document.createElement('div');
-panel.innerHTML='<h2>Relief AI Marble A/B 10.8.4</h2><label>Исходное фото A<input id="abA" type="file" accept="image/*"></label><label>Мраморное фото B<input id="abB" type="file" accept="image/*"></label><button id="abRun">Рассчитать A и B (DA3)</button><div class="toolbar"><button id="abShowA" aria-pressed="false">A</button><button id="abShowB" aria-pressed="false">B</button><button id="abBlend" disabled>Объединить A + B</button></div><label>Доля мраморной геометрии, %<input id="abMix" type="range" min="0" max="100" value="35" disabled><output id="abMixVal">35%</output></label><label>Метод объединения<select id="abFusion" disabled><option value="linear">Обычное смешивание</option><option value="detail">Только мелкие детали мрамора</option></select></label><div class="toolbar"></div><div style="display:flex;gap:8px"><canvas id="abMapA" style="width:48%"></canvas><canvas id="abMapB" style="width:48%"></canvas></div><p id="abStatus" role="status" aria-live="polite"></p><p id="abMetrics" style="white-space:pre-line"></p><label>Карта разницы высот (синий: B ниже, красный: B выше)<canvas id="abDiff" style="width:100%;max-width:320px;height:auto"></canvas></label>';
+panel.innerHTML='<h2>Relief AI Marble A/B 10.8.5</h2><label>Исходное фото A<input id="abA" type="file" accept="image/*"></label><label>Мраморное фото B<input id="abB" type="file" accept="image/*"></label><button id="abRun">Рассчитать A и B (DA3)</button><div class="toolbar"><button id="abShowA" aria-pressed="false">A</button><button id="abShowB" aria-pressed="false">B</button><button id="abBlend" disabled>Объединить A + B</button></div><label>Доля мраморной геометрии, %<input id="abMix" type="range" min="0" max="100" value="35" disabled><output id="abMixVal">35%</output></label><label>Метод объединения<select id="abFusion" disabled><option value="linear">Обычное смешивание</option><option value="detail">Только мелкие детали мрамора</option><option value="guarded">Детали с защитой контуров</option></select></label><div class="toolbar"></div><div style="display:flex;gap:8px"><canvas id="abMapA" style="width:48%"></canvas><canvas id="abMapB" style="width:48%"></canvas></div><p id="abStatus" role="status" aria-live="polite"></p><p id="abMetrics" style="white-space:pre-line"></p><label>Карта разницы высот (синий: B ниже, красный: B выше)<canvas id="abDiff" style="width:100%;max-width:320px;height:auto"></canvas></label>';
 document.querySelector('section').prepend(panel);
 async function photoAspect(file){const bitmap=await createImageBitmap(file);try{return bitmap.height/bitmap.width;}finally{bitmap.close();}}
 const results={};
@@ -463,9 +463,21 @@ function detailABFields(a,b,amount){
  });
  return {...a,a:field};
 }
+function guardedABFields(a,b,amount){
+ const candidate=detailABFields(a,b,amount),{nx:w,ny:h}=a;
+ // Suppress transfer at mismatched depth contours; do not move the original silhouette.
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+ const i=y*w+x,l=y*w+Math.max(0,x-1),r=y*w+Math.min(w-1,x+1),u=Math.max(0,y-1)*w+x,d=Math.min(h-1,y+1)*w+x;
+ const gx=a.a[r]-a.a[l],gy=a.a[d]-a.a[u],hx=b.a[r]-b.a[l],hy=b.a[d]-b.a[u];
+ const mismatch=Math.hypot(gx-hx,gy-hy);
+ const gate=1/(1+(mismatch/.045)**2);
+ candidate.a[i]=a.a[i]+(candidate.a[i]-a.a[i])*gate;
+ }
+ return candidate;
+}
 function showAB(key){const f=results[key];if(!f||!results.A||!results.B||busy)return;abActive=key;source=null;$('heightmap').width=f.nx;$('heightmap').height=f.ny;makeMesh(f.a,f.W,f.H,f.B,f.D,f.nx,f.ny,false);for(const k of ['A','B'])$('abShow'+k).setAttribute('aria-pressed',String(k===key));$('abBlend').setAttribute('aria-pressed',String(key==='C'));$('abStatus').textContent='Результат '+key;}
 $('abShowA').onclick=()=>showAB('A');$('abShowB').onclick=()=>showAB('B');
-function showBlend(){if(!results.A||!results.B||busy)return;results.C=($('abFusion').value==='detail'?detailABFields:blendABFields)(results.A,results.B,Number($('abMix').value)/100);showAB('C');}
+function showBlend(){if(!results.A||!results.B||busy)return;results.C=({detail:detailABFields,guarded:guardedABFields,linear:blendABFields}[$('abFusion').value])(results.A,results.B,Number($('abMix').value)/100);showAB('C');}
 $('abBlend').onclick=showBlend;$('abFusion').onchange=()=>{if(abActive==='C')showBlend();};$('abMix').oninput=()=>{$('abMixVal').textContent=$('abMix').value+'%';if(abActive==='C')showBlend();};
 $('abRun').onclick=async()=>{
  if(busy||$('abRun').disabled)return;
