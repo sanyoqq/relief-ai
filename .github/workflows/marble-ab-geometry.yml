@@ -35,6 +35,24 @@ jobs:
           const current=button.onclick();resolve(new Blob(['b']));await current;
           assert.deepEqual(saved,['depth-marble-B-16bit.png']);assert.equal(errors.length,0);
           const fields=[0,1].map(k=>({nx,ny,W:80,H:60,B:3,D:12,a:Float32Array.from({length:nx*ny},(_,i)=>((i+k*7)%23)/22)}));
+          const {blendABFields,detailABFields}=new Function(extract('function compareABFields(','function showAB(')+';return {blendABFields,detailABFields}')();
+          const a={nx:64,ny:64,W:100,H:100,B:3,D:12,a:new Float32Array(4096).fill(.4)};
+          const b={...a,a:new Float32Array(4096).fill(.6)};
+          assert.deepEqual(blendABFields(a,b,0).a,a.a);
+          assert.deepEqual(blendABFields(a,b,1).a,b.a);
+          assert.ok(blendABFields(a,b,.5).a.every(v=>Math.abs(v-.5)<1e-6));
+          assert.ok(detailABFields(a,b,1).a.every(v=>Math.abs(v-.4)<1e-6),'Constant depth shift must not change original broad relief');
+          const spike={...a,a:a.a.slice()};spike.a[32*64+32]=.9;
+          const detail=detailABFields(a,spike,1);
+          assert.ok(detail.a[32*64+32]>.4 && detail.a[32*64+32]<=.460001);
+          assert.deepEqual(detailABFields(a,spike,0).a,a.a);
+          const bg={...a,a:new Float32Array(4096)};
+          assert.ok(detailABFields(bg,spike,1).a.every(v=>v===0),'Zero background must be preserved');
+          assert.throws(()=>detailABFields(a,{...b,W:110},.5));
+          assert.throws(()=>blendABFields(a,b,1.1));
+          const combined=geometryFor(detail.a,detail.W,detail.H,detail.B,detail.D,detail.nx,detail.ny);
+          assert.ok(combined.position.array.every(Number.isFinite));
+          console.log('Fusion tested: exact endpoints, constant offset rejection, bounded detail and background preservation.');
           const outputs=[];
           for(const f of fields){
             const g=geometryFor(f.a,f.W,f.H,f.B,f.D,nx,ny),v=g.position.array,t=g.index.array;
