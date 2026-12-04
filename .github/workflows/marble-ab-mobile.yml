@@ -1,0 +1,84 @@
+name: Marble AB mobile end to end
+on:
+  push:
+    branches: [experiment/10.8-marble-ab]
+    paths: ['da3/marble-ab/**','.github/workflows/marble-ab-mobile.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  webkit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save playwright@1.51.1
+      - run: npx playwright install --with-deps webkit
+      - name: Run real DA3 twice and verify both exports
+        run: |
+          python3 -m http.server 8765 >/tmp/ab-http.log 2>&1 &
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {webkit,devices} from 'playwright';
+          const browser=await webkit.launch();
+          try {
+            const context=await browser.newContext({...devices['iPhone 13'],acceptDownloads:true});
+            const page=await context.newPage();
+            await page.goto('http://127.0.0.1:8765/da3/marble-ab/',{waitUntil:'domcontentloaded'});
+            await page.locator('#abRun').waitFor({timeout:60000});
+            const images=await page.evaluate(()=>{
+              return [false,true].map(marble=>{
+                const c=document.createElement('canvas');c.width=128;c.height=160;
+                const x=c.getContext('2d');x.fillStyle=marble?'#7b7b7b':'#597382';x.fillRect(0,0,128,160);
+                const g=x.createRadialGradient(49,44,2,64,76,58);
+                g.addColorStop(0,marble?'#f2f2f2':'#f3d9b8');g.addColorStop(1,marble?'#777777':'#9a6547');
+                x.fillStyle=g;x.beginPath();x.ellipse(64,76,44,59,0,0,Math.PI*2);x.fill();
+                x.fillStyle='#484848';x.fillRect(43,55,12,7);x.fillRect(73,55,12,7);
+                return c.toDataURL('image/png').split(',')[1];
+              });
+            });
+            await page.locator('#res').selectOption('128');
+            await page.locator('#photoPrep').selectOption('original');
+            for(const [i,k] of ['A','B'].entries()) await page.locator('#ab'+k).setInputFiles({name:k+'.png',mimeType:'image/png',buffer:Buffer.from(images[i],'base64')});
+            await page.locator('#abRun').click();
+            await page.waitForFunction(()=>!document.querySelector('#abRun').disabled,null,{timeout:1500000});
+            assert.match(await page.locator('#abStatus').textContent(),/Результат A/);
+            async function getFile(id){
+              const [d]=await Promise.all([page.waitForEvent('download',{timeout:120000}),page.locator(id).click()]);
+              const chunks=[];for await(const c of await d.createReadStream())chunks.push(c);
+              return {name:d.suggestedFilename(),data:Buffer.concat(chunks)};
+            }
+            const outputs=[];
+            for(const key of ['A','B']){
+              await page.locator('#abShow'+key).click();
+              assert.equal(await page.locator('#abShow'+key).getAttribute('aria-pressed'),'true');
+              const stl=await getFile('#save');
+              assert.match(stl.name,new RegExp('-'+key+'\\.stl$'));
+              const faces=stl.data.readUInt32LE(80);
+              assert.ok(faces>0);assert.equal(stl.data.length,84+50*faces);
+              const png=await getFile('#map');
+              assert.match(png.name,new RegExp('-'+key+'-16bit\\.png$'));
+              assert.equal(png.data[24],16);
+              outputs.push({stl:stl.data,png:png.data,faces});
+            }
+            assert.equal(outputs[0].faces,outputs[1].faces);
+            assert.ok(!outputs[0].png.equals(outputs[1].png),'Distinct inputs must yield distinct depth maps');
+            console.log('Real DA3 A/B WebKit: both STL and PNG16 exported; same mesh resolution. Not a physical iPhone or quality test.');
+          }finally{await browser.close()}
+          JS
+      - name: Package tested public page
+        run: |
+          mkdir -p preview/da3/marble-ab
+          cp da3/marble-ab/index.html preview/da3/marble-ab/index.html
+          sha256sum preview/da3/marble-ab/index.html > preview/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: relief-marble-ab-${{ github.sha }}
+          path: preview/
+          if-no-files-found: error
+          retention-days: 7
