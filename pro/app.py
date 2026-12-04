@@ -1,5 +1,5 @@
 """Local-only API; model must be supplied explicitly, no automatic network uploads."""
-import os, io, threading, zipfile
+import os, io, threading, zipfile, json
 import numpy as np
 from PIL import Image, ImageOps, ImageFilter
 from typing import Literal
@@ -55,6 +55,36 @@ def prepare_photo(image, mode):
     fine=np.asarray(lum.filter(ImageFilter.GaussianBlur(max(.5,r*.18))),dtype=np.float32)/255
     clay=np.clip(.65+.38*(broad-.5)+.78*(fine-broad)+.65*(l-fine),0,1)
     return Image.fromarray(np.rint(clay*255).astype(np.uint8)).convert("RGB")
+
+def composition_report(original, prepared):
+    """Bounded edge alignment diagnostic; not an identity or quality score."""
+    def edges(im):
+        a=np.asarray(ImageOps.grayscale(im).resize((128,128),Image.Resampling.LANCZOS).filter(ImageFilter.GaussianBlur(1)),dtype=np.float32)
+        dy,dx=np.gradient(a)
+        return np.hypot(dx,dy)
+    a,b=edges(original),edges(prepared)
+    # Fixed interior crop avoids wraparound and unequal overlap.
+    x=a[12:-12,12:-12].ravel()
+    x=x-x.mean()
+    nx=float(np.linalg.norm(x))
+    if nx<1e-5:
+        return {"status":"inconclusive","reason":"insufficient source edges"}
+    scores=[]
+    for dy in range(-12,13,2):
+        for dx in range(-12,13,2):
+            y=b[12+dy:116+dy,12+dx:116+dx].ravel()
+            y=y-y.mean()
+            ny=float(np.linalg.norm(y))
+            if ny>1e-5:
+                scores.append((float(np.dot(x,y)/(nx*ny)),dx,dy))
+    if not scores:
+        return {"status":"inconclusive","reason":"insufficient prepared edges"}
+    zero=next((v for v,dx,dy in scores if dx==dy==0),None)
+    if zero is None:
+        return {"status":"inconclusive","reason":"insufficient aligned edges"}
+    best,dx,dy=max(scores,key=lambda t:(t[0],-abs(t[1])-abs(t[2])))
+    status="inconclusive" if best<.25 else ("possible_shift" if max(abs(dx),abs(dy))>=4 and best-zero>=.08 else "no_clear_shift")
+    return {"status":status,"dx_fraction":dx/128,"dy_fraction":dy/128,"aligned_correlation":round(zero,4),"best_correlation":round(best,4),"search_limit_fraction":12/128}
 
 def depth(image, mirrored=False, padding='neutral'):
     if mirrored:
@@ -156,6 +186,7 @@ def generate(file:UploadFile=File(...),width:float=Form(150,ge=10,le=1000),relie
             if preparation != "original":
                 preview=io.BytesIO();prepared.save(preview,format="PNG")
                 archive.writestr("prepared-photo.png",preview.getvalue())
+                archive.writestr("composition.json",json.dumps(composition_report(image,prepared),allow_nan=False))
         return Response(out.getvalue(),media_type="application/zip",headers={"Content-Disposition":"attachment; filename=relief-pro.zip"})
     except HTTPException: raise
     except Exception as exc:
