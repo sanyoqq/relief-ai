@@ -24,8 +24,16 @@ jobs:
           const T={BufferGeometry,BufferAttribute};
           const clamp=v=>Math.max(0,Math.min(1,v));
           const geometryFor=new Function('T',extract('function geometryFor(','function makeMesh(')+';return geometryFor')(T);
-          const png16=new Function('clamp',extract('function pngChunk(','$(\'map\').onclick=')+';return png16')(clamp);
+          const png16=new Function('clamp',extract('function pngChunk(','function bindDepthExport(')+';return png16')(clamp);
           const nx=9,ny=7;
+          const bind=new Function(extract('function bindDepthExport(','bindDepthExport($(')+';return bindDepthExport')();
+          let key='A',field={},saved=[],errors=[],resolve;
+          const button={setAttribute(){},removeAttribute(){}};
+          bind(button,()=>field,()=>key,()=>new Promise(r=>resolve=r),(b,n)=>saved.push(n),e=>errors.push(e));
+          const pending=button.onclick(); key='B'; resolve(new Blob(['a']));await pending;
+          assert.equal(saved.length,0,'Stale A export must be discarded');
+          const current=button.onclick();resolve(new Blob(['b']));await current;
+          assert.deepEqual(saved,['depth-marble-B-16bit.png']);assert.equal(errors.length,0);
           const fields=[0,1].map(k=>({nx,ny,W:80,H:60,B:3,D:12,a:Float32Array.from({length:nx*ny},(_,i)=>((i+k*7)%23)/22)}));
           const outputs=[];
           for(const f of fields){
