@@ -18,7 +18,7 @@ test('STL export refuses invalid fields before geometry or download',()=>{
  const validator=html.match(/^function validateReliefField\([\s\S]*?^\}/m);
  const handler=html.match(/^\$\('save'\)\.onclick=.*?(?=function pngChunk)/m);
  assert.ok(validator && handler,'Production STL handler and validator must exist');
- for(const bad of [field([0,NaN,.5,1]),field([0,Infinity,.5,1]),field([0,.5]),field([0,.25,.5,1],{nx:3})]){
+ for(const bad of [field([0,NaN,.5,1]),field([0,Infinity,.5,1]),field([0,.5]),field([0,.25,.5,1],{nx:3}),field([0,,.5,1]),field(undefined,{W:0}),field(undefined,{D:Infinity})]){
   const button={},messages=[];let geometryCalls=0,downloads=0;
   runInNewContext(validator[0]+'\n'+handler[0],{$:()=>button,mesh:{},exportField:bad,geometryFor:()=>{geometryCalls++;throw Error('unexpected geometry')},download:()=>{downloads++},status:m=>messages.push(m)});
   button.onclick();
@@ -34,7 +34,7 @@ test('PNG export rejects invalid fields and saves valid 16-bit map',async()=>{
  const bind=html.match(/^function bindDepthExport\([^\n]+/m);
  assert.ok(validator && chunk && png && bind);
  const {png16,bindDepthExport}=runInNewContext([validator[0],chunk[0],png[0],bind[0],'({png16,bindDepthExport})'].join('\n'),{Blob,Response,CompressionStream,clamp:v=>Math.max(0,Math.min(1,v))});
- for(const bad of [field([0,NaN,.5,1]),field([0,Infinity,.5,1]),field([0,.5]),field([0,.25,.5,1],{nx:3})]){
+ for(const bad of [field([0,NaN,.5,1]),field([0,Infinity,.5,1]),field([0,.5]),field([0,.25,.5,1],{nx:3}),field([0,,.5,1]),field(undefined,{W:0}),field(undefined,{D:Infinity})]){
   const button={setAttribute(){},removeAttribute(){}},messages=[],saved=[];
   bindDepthExport(button,()=>bad,()=> 'A',png16,(...args)=>saved.push(args),m=>messages.push(m));
   await button.onclick();
