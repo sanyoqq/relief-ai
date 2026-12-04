@@ -35,7 +35,7 @@ jobs:
           const current=button.onclick();resolve(new Blob(['b']));await current;
           assert.deepEqual(saved,['depth-marble-B-16bit.png']);assert.equal(errors.length,0);
           const fields=[0,1].map(k=>({nx,ny,W:80,H:60,B:3,D:12,a:Float32Array.from({length:nx*ny},(_,i)=>((i+k*7)%23)/22)}));
-          const {blendABFields,detailABFields}=new Function(extract('function compareABFields(','function showAB(')+';return {blendABFields,detailABFields}')();
+          const {blendABFields,detailABFields,guardedABFields}=new Function(extract('function compareABFields(','function showAB(')+';return {blendABFields,detailABFields,guardedABFields}')();
           const a={nx:64,ny:64,W:100,H:100,B:3,D:12,a:new Float32Array(4096).fill(.4)};
           const b={...a,a:new Float32Array(4096).fill(.6)};
           assert.deepEqual(blendABFields(a,b,0).a,a.a);
@@ -50,6 +50,18 @@ jobs:
           assert.ok(detailABFields(bg,spike,1).a.every(v=>v===0),'Zero background must be preserved');
           assert.throws(()=>detailABFields(a,{...b,W:110},.5));
           assert.throws(()=>blendABFields(a,b,1.1));
+          const edgeA={...a,a:Float32Array.from({length:4096},(_,i)=>i%64<32?.25:.75)};
+          const edgeB={...a,a:Float32Array.from({length:4096},(_,i)=>i%64<35?.25:.75)};
+          const unguarded=detailABFields(edgeA,edgeB,1),guarded=guardedABFields(edgeA,edgeB,1);
+          let oldError=0,newError=0;
+          for(let y=1;y<63;y++)for(const x of [31,32,34,35]){
+            const i=y*64+x;oldError+=Math.abs(unguarded.a[i]-edgeA.a[i]);newError+=Math.abs(guarded.a[i]-edgeA.a[i]);
+          }
+          assert.ok(oldError>0 && newError<oldError*.1,'Shifted contour artifact must decrease by at least 90% on synthetic edges');
+          assert.deepEqual(guardedABFields(edgeA,edgeB,0).a,edgeA.a);
+          assert.deepEqual(guardedABFields(edgeA,edgeA,1).a,edgeA.a);
+          assert.ok(guarded.a.every((v,i)=>Number.isFinite(v)&&v>=0&&v<=1&&Math.abs(v-edgeA.a[i])<=.060001));
+          console.log('Shifted contour error reduction:',100*(1-newError/oldError),'percent on synthetic edge test');
           const combined=geometryFor(detail.a,detail.W,detail.H,detail.B,detail.D,detail.nx,detail.ny);
           assert.ok(combined.position.array.every(Number.isFinite));
           console.log('Fusion tested: exact endpoints, constant offset rejection, bounded detail and background preservation.');
