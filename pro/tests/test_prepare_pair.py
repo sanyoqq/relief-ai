@@ -30,6 +30,20 @@ class PreparePairTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 prepare_pair(a, a, root, 10)
 
+    def test_second_output_conflict_rolls_back_first(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            a = root / 'input.png'
+            Image.new('RGB', (2, 2)).save(a)
+            out = root / 'out'
+            out.mkdir()
+            existing = out / 'marble.png'
+            existing.write_bytes(b'keep')
+            with self.assertRaises(FileExistsError):
+                prepare_pair(a, a, out, 10)
+            self.assertFalse((out / 'source.png').exists())
+            self.assertEqual(existing.read_bytes(), b'keep')
+
 
 if __name__ == '__main__':
     unittest.main()
