@@ -19,9 +19,17 @@ jobs:
           node-version: '22'
       - run: npm install --no-save playwright@1.51.1
       - run: npx playwright install --with-deps webkit
-      - name: Run real DA3 twice and verify both exports
+      - name: Stage and verify the complete mobile artifact
         run: |
-          python3 -m http.server 8765 >/tmp/ab-http.log 2>&1 &
+          mkdir -p preview/da3/marble-ab
+          cp da3/marble-ab/{index.html,shared-physical-scale.mjs,cnc-height-compare.mjs} preview/da3/marble-ab/
+          ( cd preview
+            sha256sum da3/marble-ab/{index.html,shared-physical-scale.mjs,cnc-height-compare.mjs} > SHA256SUMS
+            sha256sum -c SHA256SUMS
+          )
+      - name: Test staged artifact with real DA3 and verify both exports
+        run: |
+          python3 -m http.server 8765 --directory preview >/tmp/ab-http.log 2>&1 &
           node --input-type=module <<'JS'
           import assert from 'node:assert/strict';
           import {webkit,devices} from 'playwright';
@@ -31,6 +39,11 @@ jobs:
             const page=await context.newPage();
             await page.goto('http://127.0.0.1:8765/da3/marble-ab/',{waitUntil:'domcontentloaded'});
             await page.locator('#abRun').waitFor({timeout:60000});
+            for(const file of ['shared-physical-scale.mjs','cnc-height-compare.mjs']){
+              const response=await context.request.get('http://127.0.0.1:8765/da3/marble-ab/'+file);
+              assert.ok(response.ok(),file+' must be served from the staged artifact');
+              assert.match(response.headers()['content-type'],/javascript/);
+            }
             const images=await page.evaluate(()=>{
               return [false,true].map(marble=>{
                 const c=document.createElement('canvas');c.width=128;c.height=160;
@@ -48,6 +61,7 @@ jobs:
             await page.locator('#abRun').click();
             await page.waitForFunction(()=>!document.querySelector('#abRun').disabled,null,{timeout:1500000});
             assert.match(await page.locator('#abStatus').textContent(),/Результат A/);
+            assert.match(await page.locator('#abMetrics').textContent(),/CNC .*высота над основанием: A \d+\.\d{3}–\d+\.\d{3} мм; B \d+\.\d{3}–\d+\.\d{3} мм\. Разница пиков B−A: -?\d+\.\d{3} мм/);
             async function getFile(id){
               const [d]=await Promise.all([page.waitForEvent('download',{timeout:120000}),page.locator(id).click()]);
               const chunks=[];for await(const c of await d.createReadStream())chunks.push(c);
@@ -97,11 +111,6 @@ jobs:
             console.log('Real DA3 A/B WebKit: both STL and PNG16 exported; same mesh resolution. Not a physical iPhone or quality test.');
           }finally{await browser.close()}
           JS
-      - name: Package tested public page
-        run: |
-          mkdir -p preview/da3/marble-ab
-          cp da3/marble-ab/index.html preview/da3/marble-ab/index.html
-          sha256sum preview/da3/marble-ab/index.html > preview/SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: relief-marble-ab-${{ github.sha }}
