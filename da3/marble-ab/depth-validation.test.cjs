@@ -71,3 +71,18 @@ test('binary STL rejects corrupt exporter output before download',()=>{
  const flat=make();new DataView(flat).setFloat32(108,0,true);
  assert.throws(()=>validate(flat,1),/вырожденный/);
 });
+
+test('STL click rejects corrupt binary and disposes temporary geometry',()=>{
+ const validator=html.match(/^function validateReliefField\([\s\S]*?^\}/m);
+ const handler=html.match(/^\$\('save'\)\.onclick=[^\n]+/m);
+ const binary=html.match(/^function validateBinarySTL[^\n]+/m);
+ assert.ok(validator && handler && binary);
+ for(const mode of ['truncated','throw','valid']){
+  const button={},messages=[],saved=[];let disposed=0;
+  const data=new ArrayBuffer(84+50*14),v=new DataView(data);v.setUint32(80,14,true);
+  for(let i=0;i<14;i++){v.setFloat32(84+50*i+24,1,true);v.setFloat32(84+50*i+40,1,true);}
+  runInNewContext([validator[0],binary[0],handler[0]].join('\n'),{$:()=>button,mesh:{},exportField:field(),geometryFor:()=>({dispose(){disposed++}}),STLExporter:class{parse(){if(mode==='throw')throw Error('export failure');return mode==='truncated'?data.slice(0,83):data}},T:{Mesh:class{}},Blob,abActive:'B',download:(...args)=>saved.push(args),status:m=>messages.push(m)});
+  button.onclick();assert.equal(disposed,1);assert.equal(saved.length,mode==='valid'?1:0);assert.equal(messages.length,mode==='valid'?0:1);
+  if(mode==='valid')assert.equal(saved[0][1],'relief-marble-B.stl');else assert.match(messages[0],/^Ошибка STL:/);
+ }
+});
