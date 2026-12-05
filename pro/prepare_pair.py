@@ -21,9 +21,16 @@ def prepare_pair(source, marble, output_dir, size=1024):
             canvas.paste(photo, ((size-photo.width)//2, (size-photo.height)//2), photo)
             canvases.append(canvas)
     out.mkdir(parents=True, exist_ok=True)
-    for canvas, target in zip(canvases, targets):
-        with target.open('xb') as stream:
-            canvas.save(stream, format='PNG')
+    created = []
+    try:
+        for canvas, target in zip(canvases, targets):
+            with target.open('xb') as stream:
+                created.append(target)
+                canvas.save(stream, format='PNG')
+    except BaseException:
+        for target in created:
+            target.unlink()
+        raise
     return tuple(targets)
 
 
