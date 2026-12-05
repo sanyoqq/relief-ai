@@ -24,7 +24,7 @@ jobs:
           const T={BufferGeometry,BufferAttribute};
           const clamp=v=>Math.max(0,Math.min(1,v));
           const geometryFor=new Function('T',extract('function geometryFor(','function makeMesh(')+';return geometryFor')(T);
-          const png16=new Function('clamp',extract('function pngChunk(','function bindDepthExport(')+';return png16')(clamp);
+          const png16=new Function('clamp',extract('function validateReliefField(','function validateTriangle(')+extract('function pngChunk(','function bindDepthExport(')+';return png16')(clamp);
           const nx=9,ny=7;
           const bind=new Function(extract('function bindDepthExport(','bindDepthExport($(')+';return bindDepthExport')();
           let key='A',field={},saved=[],errors=[],resolve;
@@ -35,6 +35,12 @@ jobs:
           const current=button.onclick();resolve(new Blob(['b']));await current;
           assert.deepEqual(saved,['depth-marble-B-16bit.png']);assert.equal(errors.length,0);
           const fields=[0,1].map(k=>({nx,ny,W:80,H:60,B:3,D:12,a:Float32Array.from({length:nx*ny},(_,i)=>((i+k*7)%23)/22)}));
+          const {compareCncHeights}=await import('./da3/marble-ab/cnc-height-compare.mjs');
+          const sample={nx:2,ny:2,W:80,H:60,B:3,D:4,a:new Float32Array([0,.25,.5,.5])};
+          const heights=compareCncHeights(sample,{...sample,a:new Float32Array([0,.5,.75,1])});
+          assert.equal(heights.A.maxMm,2);assert.equal(heights.B.maxMm,4);assert.equal(heights.peakDifferenceMm,2);
+          const invalid={...fields[0],a:fields[0].a.slice()};invalid.a[0]=NaN;
+          await assert.rejects(()=>png16(invalid),/глубина вне диапазона/);
           const {blendABFields,detailABFields,guardedABFields}=new Function(extract('function compareABFields(','function showAB(')+';return {blendABFields,detailABFields,guardedABFields}')();
           const a={nx:64,ny:64,W:100,H:100,B:3,D:12,a:new Float32Array(4096).fill(.4)};
           const b={...a,a:new Float32Array(4096).fill(.6)};
