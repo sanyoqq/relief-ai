@@ -126,6 +126,24 @@ jobs:
           assert zero.status_code==200,zero.text[:1000]
           with zipfile.ZipFile(io.BytesIO(zero.content)) as archive:
               assert np.array_equal(np.asarray(Image.open(io.BytesIO(archive.read('depth-16bit.png')))),d),'Subject normalization broke zero-strength bypass'
+          marble=io.BytesIO()
+          im.convert('L').convert('RGB').save(marble,format='PNG')
+          pair=c.post('/api/relief',files={'file':('source.png',raw.getvalue(),'image/png'),'prepared_file':('marble.png',marble.getvalue(),'image/png')},data={'width':150,'resolution':128,'preparation':'external','compare_original':'true'})
+          assert pair.status_code==200,pair.text[:1000]
+          with zipfile.ZipFile(io.BytesIO(pair.content)) as archive:
+              assert {'relief.stl','depth-16bit.png','prepared-photo.png','original-relief.stl','original-depth-16bit.png'}<=set(archive.namelist())
+              original=np.asarray(Image.open(io.BytesIO(archive.read('original-depth-16bit.png'))))
+              assert np.array_equal(original,d)
+              for name in ('relief.stl','original-relief.stl'):
+                  binary=archive.read(name)
+                  assert len(binary)==84+50*struct.unpack_from('<I',binary,80)[0]
+          missing=c.post('/api/relief',files={'file':('source.png',raw.getvalue(),'image/png')},data={'preparation':'external'})
+          assert missing.status_code==422
+          wrong=io.BytesIO()
+          Image.new('RGB',(128,128)).save(wrong,format='PNG')
+          mismatch=c.post('/api/relief',files={'file':('source.png',raw.getvalue(),'image/png'),'prepared_file':('wrong.png',wrong.getvalue(),'image/png')},data={'preparation':'external'})
+          assert mismatch.status_code==422
+          print('External preparation and paired comparison contract passed; no real SDXL generation tested')
           assert c.get('/api/health').json()['model_loaded']
           from unittest.mock import patch, Mock
           import app as server
