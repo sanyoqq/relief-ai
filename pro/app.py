@@ -217,7 +217,7 @@ def compare_composition(file:UploadFile=File(...), prepared_file:UploadFile=File
                     if im.mode not in ("1","L") or not set(im.convert("L").getdata()).issubset({0,255}):
                         raise ValueError("Expected binary grayscale mask")
                     return im.convert("L")
-                return im.convert("RGB")
+                return im.convert("RGBA")
         except Exception:
             raise HTTPException(400,"Invalid image or binary mask")
     if not lock.acquire(blocking=False):
