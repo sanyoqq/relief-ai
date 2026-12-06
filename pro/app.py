@@ -243,8 +243,12 @@ def _compare_composition_locked(file, prepared_file, source_mask, prepared_mask,
             canvas=Image.new("L",(512,512),0)
             canvas.paste(resized,((512-resized.width)//2,(512-resized.height)//2))
             return (np.asarray(canvas)>0).astype(np.uint8).tolist()
+        ga,gb=grid(ma),grid(mb)
+        # Do not silently interpret a vanished or empty foreground as a match.
+        if not any(map(any,ga)) or not any(map(any,gb)):
+            raise HTTPException(422,"Both masks must contain foreground on the comparison canvas")
         with Image.open(pa) as x, Image.open(pb) as y:
             edge=composition_report(x,y)
-        return {"silhouette":compare_masks(grid(ma),grid(mb)),
+        return {"silhouette":compare_masks(ga,gb),
                 "edges":edge,"canvas_size":512,"mask_source":"user_supplied",
                 "inference":False}
