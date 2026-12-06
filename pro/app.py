@@ -193,3 +193,49 @@ def generate(file:UploadFile=File(...),width:float=Form(150,ge=10,le=1000),relie
         print(type(exc).__name__,str(exc))
         raise HTTPException(500,"Processing failed; inspect local server log")
     finally: lock.release()
+
+
+@app.post("/api/compare-composition")
+def compare_composition(file:UploadFile=File(...), prepared_file:UploadFile=File(...),
+                        source_mask:UploadFile=File(...), prepared_mask:UploadFile=File(...)):
+    """CPU-only comparison using explicit, independently supplied binary masks."""
+    from composition import compare_masks
+    from prepare_pair import prepare_pair
+    from tempfile import TemporaryDirectory
+    def read(upload, mask=False):
+        data=upload.file.read(25*1024*1024+1)
+        if len(data)>25*1024*1024:
+            raise HTTPException(413,"File too large")
+        try:
+            with Image.open(io.BytesIO(data)) as im:
+                if im.width*im.height>24_000_000:
+                    raise ValueError("Too many pixels")
+                im=ImageOps.exif_transpose(im)
+                if mask:
+                    if im.mode not in ("1","L") or not set(im.getdata()).issubset({0,255}):
+                        raise ValueError("Expected binary grayscale mask")
+                    return im.convert("L")
+                return im.convert("RGB")
+        except Exception:
+            raise HTTPException(400,"Invalid image or binary mask")
+    a,b=read(file),read(prepared_file)
+    if abs((b.width/b.height)/(a.width/a.height)-1)>.02:
+        raise HTTPException(422,"Prepared image must match original aspect ratio within 2 percent")
+    ma,mb=read(source_mask,True),read(prepared_mask,True)
+    if ma.size!=a.size or mb.size!=b.size:
+        raise HTTPException(422,"Masks must match their respective photos")
+    with TemporaryDirectory() as tmp:
+        root=Path(tmp)
+        for im,name in ((a,"a"),(b,"b")):
+            im.save(root/(name+".png"))
+        pa,pb=prepare_pair(root/"a.png",root/"b.png",root/"pair",size=512)
+        def grid(mask):
+            resized=ImageOps.contain(mask,(512,512),Image.Resampling.NEAREST)
+            canvas=Image.new("L",(512,512),0)
+            canvas.paste(resized,((512-resized.width)//2,(512-resized.height)//2))
+            return (np.asarray(canvas)>0).astype(np.uint8).tolist()
+        with Image.open(pa) as x, Image.open(pb) as y:
+            edge=composition_report(x,y)
+        return {"silhouette":compare_masks(grid(ma),grid(mb)),
+                "edges":edge,"canvas_size":512,"mask_source":"user_supplied",
+                "inference":False}
