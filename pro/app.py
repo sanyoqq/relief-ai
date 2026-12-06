@@ -146,7 +146,7 @@ def generate(file:UploadFile=File(...),width:float=Form(150,ge=10,le=1000),relie
                     if p.width*p.height>24_000_000: raise ValueError("Too many pixels")
                     prepared=ImageOps.exif_transpose(p).convert("RGB")
             except Exception: raise HTTPException(400,"Invalid prepared image")
-            if abs((prepared.width/prepared.height)/(image.width/image.height)-1)>.02:
+            if max(prepared.width*image.height, image.width*prepared.height)*100 > min(prepared.width*image.height, image.width*prepared.height)*102:
                 raise HTTPException(422,"Prepared image must match original aspect ratio within 2 percent")
         elif preparation=='generative':
             prepared=sculpt(image,strength=sculpt_strength,seed=sculpt_seed)
