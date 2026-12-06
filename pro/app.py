@@ -218,6 +218,15 @@ def compare_composition(file:UploadFile=File(...), prepared_file:UploadFile=File
                 return im.convert("RGB")
         except Exception:
             raise HTTPException(400,"Invalid image or binary mask")
+    if not lock.acquire(blocking=False):
+        raise HTTPException(503,"Processor busy")
+    try:
+        return _compare_composition_locked(file, prepared_file, source_mask, prepared_mask, read, compare_masks, prepare_pair, TemporaryDirectory)
+    finally:
+        lock.release()
+
+
+def _compare_composition_locked(file, prepared_file, source_mask, prepared_mask, read, compare_masks, prepare_pair, TemporaryDirectory):
     a,b=read(file),read(prepared_file)
     if max(b.width*a.height, a.width*b.height)*100 > min(b.width*a.height, a.width*b.height)*102:
         raise HTTPException(422,"Prepared image must match original aspect ratio within 2 percent")
