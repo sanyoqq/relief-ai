@@ -212,14 +212,14 @@ def compare_composition(file:UploadFile=File(...), prepared_file:UploadFile=File
                     raise ValueError("Too many pixels")
                 im=ImageOps.exif_transpose(im)
                 if mask:
-                    if im.mode not in ("1","L") or not set(im.getdata()).issubset({0,255}):
+                    if im.mode not in ("1","L") or not set(im.convert("L").getdata()).issubset({0,255}):
                         raise ValueError("Expected binary grayscale mask")
                     return im.convert("L")
                 return im.convert("RGB")
         except Exception:
             raise HTTPException(400,"Invalid image or binary mask")
     a,b=read(file),read(prepared_file)
-    if abs((b.width/b.height)/(a.width/a.height)-1)>.02:
+    if max(b.width*a.height, a.width*b.height)*100 > min(b.width*a.height, a.width*b.height)*102:
         raise HTTPException(422,"Prepared image must match original aspect ratio within 2 percent")
     ma,mb=read(source_mask,True),read(prepared_mask,True)
     if ma.size!=a.size or mb.size!=b.size:
