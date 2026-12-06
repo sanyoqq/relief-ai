@@ -41,6 +41,14 @@ def segmentation_model():
         seg_session=ort.InferenceSession(path,providers=["CPUExecutionProvider"])
     return seg_session
 
+def photo_rgb(image):
+    """Match prepare_pair's white background without retaining hidden RGB."""
+    rgba=ImageOps.exif_transpose(image).convert("RGBA")
+    canvas=Image.new("RGB",rgba.size,"white")
+    canvas.paste(rgba,(0,0),rgba)
+    return canvas
+
+
 def prepare_photo(image, mode):
     """Bounded local tonal preparation, not generative reconstruction."""
     if mode == "original":
@@ -133,7 +141,7 @@ def generate(file:UploadFile=File(...),width:float=Form(150,ge=10,le=1000),relie
         try:
             with Image.open(io.BytesIO(data)) as original:
                 if original.width*original.height>24_000_000: raise ValueError("Too many pixels")
-                image=ImageOps.exif_transpose(original).convert("RGB")
+                image=photo_rgb(original)
         except Exception: raise HTTPException(400,"Invalid image")
         height=width*image.height/image.width
         if not 10<=height<=2000: raise HTTPException(422,"Height outside supported range")
@@ -144,7 +152,7 @@ def generate(file:UploadFile=File(...),width:float=Form(150,ge=10,le=1000),relie
             try:
                 with Image.open(io.BytesIO(prepared_data)) as p:
                     if p.width*p.height>24_000_000: raise ValueError("Too many pixels")
-                    prepared=ImageOps.exif_transpose(p).convert("RGB")
+                    prepared=photo_rgb(p)
             except Exception: raise HTTPException(400,"Invalid prepared image")
             if max(prepared.width*image.height, image.width*prepared.height)*100 > min(prepared.width*image.height, image.width*prepared.height)*102:
                 raise HTTPException(422,"Prepared image must match original aspect ratio within 2 percent")
