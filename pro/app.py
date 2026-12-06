@@ -208,6 +208,8 @@ def compare_composition(file:UploadFile=File(...), prepared_file:UploadFile=File
             raise HTTPException(413,"File too large")
         try:
             with Image.open(io.BytesIO(data)) as im:
+                if getattr(im, "n_frames", 1) != 1:
+                    raise ValueError("Expected a single-frame image")
                 if im.width*im.height>24_000_000:
                     raise ValueError("Too many pixels")
                 im=ImageOps.exif_transpose(im)
